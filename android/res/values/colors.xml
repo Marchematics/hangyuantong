@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- 🔴 这两个值**不是**我们自己定的，是 web/app.css 里 bg / card 的浅色值，
+         逐字抄过来。原生窗口在 WebView 画出第一帧之前露出来的就是它，
+         两边差一点，冷启动就会「先闪一下灰、再跳到淡蓝」——2026-11-27 量出来的：
+         这里原来写 #f4f5f7，页面早就换成了 #edf6ff（2026-11-01 换的底），
+         一直没人回来同步。改色只改 app.css，然后回这里对齐，
+         判据 check_native_palette.py 拿两边对。
+         注意：XML 注释里不能出现连续两个减号，所以这里别写变量名的完整形式。 -->
+    <color name="bg">#edf6ff</color>
+    <color name="card">#ffffff</color>
+    <!-- 深色的地（app.css 里 html[data-theme="dark"] 的 bg）。只有弹层的窗口底
+         用得上：弹层是系统画的，它得先有一块不透明的底。 -->
+    <color name="bg_dark">#0b1322</color>
+    <!-- 深色的面（app.css 深色块的 card）。弹层那块板用它，和页面上的卡片同色。 -->
+    <color name="card_dark">#16223a</color>
+    <color name="ic_launcher_bg">#313C71</color>
+</resources>

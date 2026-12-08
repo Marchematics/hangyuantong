@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- 不用 appcompat：整套界面在 WebView 里，原生这边只需要一个没有标题栏的窗口。
+         Theme.Material.Light.NoActionBar 是系统自带的，省掉一堆依赖。 -->
+    <style name="AppTheme" parent="@android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">@color/bg</item>
+        <item name="android:statusBarColor">@color/bg</item>
+        <item name="android:navigationBarColor">@color/card</item>
+        <item name="android:windowLightStatusBar">true</item>
+    </style>
+
+    <!-- 🔴 两个「弹层专用皮」（2026-11-27）。
+         清单里只有一个 Light 主题，所以 PopupMenu（顶栏 ⋮）和 AlertDialog
+         在系统深色模式下**照样是白底**：页面全深，点一下 ⋮ 弹出一块白板。
+         Android 的弹层颜色来自「构造时那个 Context 的主题」，不能靠父类继承，
+         所以给它们各准备一个：
+           AppTheme_Menu   深色 —— Theme.Material（深）
+           AppTheme_MenuL  浅色 —— Theme.Material.Light
+         用 ContextThemeWrapper 包一层再 new PopupMenu / AlertDialog.Builder。
+         ⚠️ 名字里的下划线是故意的：R.style.AppTheme_Menu 才对得上，
+            写成 AppTheme.Menu 会变成「AppTheme 的子风格」，引用名也变成
+            AppTheme_Menu（一样能用，但和这里写的不是一回事，容易看错）。 -->
+    <style name="AppTheme_Menu" parent="@android:style/Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/bg_dark</item>
+        <item name="android:colorBackground">@color/card_dark</item>
+        <item name="android:colorAccent">#5a8cff</item>
+    </style>
+    <style name="AppTheme_MenuL" parent="@android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">@color/card</item>
+        <item name="android:colorBackground">@color/card</item>
+        <item name="android:colorAccent">#2f6bee</item>
+    </style>
+</resources>

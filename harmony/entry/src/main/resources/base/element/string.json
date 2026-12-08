@@ -1,0 +1,16 @@
+{
+  "string": [
+    {
+      "name": "module_desc",
+      "value": "航院通"
+    },
+    {
+      "name": "EntryAbility_desc",
+      "value": "课表、成绩、学习通"
+    },
+    {
+      "name": "EntryAbility_label",
+      "value": "航院通"
+    }
+  ]
+}

@@ -1,0 +1,133 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>CFBundleDevelopmentRegion</key>
+	<string>zh_CN</string>
+	<key>CFBundleDisplayName</key>
+	<string>航院通</string>
+	<key>CFBundleExecutable</key>
+	<string>$(EXECUTABLE_NAME)</string>
+	<key>CFBundleIdentifier</key>
+	<string>$(PRODUCT_BUNDLE_IDENTIFIER)</string>
+	<key>CFBundleInfoDictionaryVersion</key>
+	<string>6.0</string>
+	<!-- 桌面图标来自 Assets.xcassets/AppIcon.appiconset（0.56.1 才配的）。
+	     两件事都要有：actool 把图标编进 Assets.car，Info.plist 里这个键
+	     告诉系统去 Assets.car 找 —— 少这一条，ipa 里图标资源是全的，
+	     桌面却仍然是一块空白（0.56.0 就是这样发出去的）。 -->
+	<key>CFBundleIconName</key>
+	<string>AppIcon</string>
+	<!-- 🔴 2026-12-01：自签装完**图标空白 + 点开闪退**，两个症状同一个根：
+	     0.56.0 那个包编出来根目录**没有 Assets.car**（`actool` 没跑，因为那时
+	     还没有 Assets.xcassets），于是 `CFBundleIconName` 指向一个不存在的图标，
+	     `UILaunchScreen` 又去 Assets 里找一个名字为空的颜色 —— 启动屏构建失败，
+	     系统判定 App 描述无效，表现就是「图标是白的、点了闪回桌面」。
+	     0.56.1 补了资产目录，但那一版从来没发出去（线上 ipa 的 build.json 还是
+	     0.56.0，包内确实没有 Assets.car）。
+	     这里加传统 `CFBundleIcons` + bundle 根目录的 PNG 做**双保险**：
+	     actool 万一又没跑，系统还能从 `AppIcon60x60@2x.png` 兜底拿图标。 -->
+	<key>CFBundleIcons</key>
+	<dict>
+		<key>CFBundlePrimaryIcon</key>
+		<dict>
+			<key>CFBundleIconFiles</key>
+			<array>
+				<string>AppIcon60x60</string>
+			</array>
+			<key>CFBundleIconName</key>
+			<string>AppIcon</string>
+		</dict>
+	</dict>
+	<key>CFBundleName</key>
+	<string>$(PRODUCT_NAME)</string>
+	<key>CFBundlePackageType</key>
+	<string>APPL</string>
+	<key>CFBundleShortVersionString</key>
+	<string>$(MARKETING_VERSION)</string>
+	<key>CFBundleVersion</key>
+	<string>$(CURRENT_PROJECT_VERSION)</string>
+	<key>LSRequiresIPhoneOS</key>
+	<true/>
+	<!-- 🔴 2026-12-01：**点开直接闪退的真因**。
+	     iOS 27（iOS 26 之后的那个大版本）起，用最新 SDK 构建的 App 如果不采用
+	     UIScene 生命周期，系统**不让它启动**：编译照过、SideStore 照装，
+	     点图标就闪回桌面，控制台只有一句
+	     “UIScene life cycle is required for apps built with this SDK”。
+	     原来窗口是在 AppDelegate 里 `UIWindow(frame:)` 建的，而且整份 plist 里
+	     没有这个键 —— 在 Xcode 26 之前一直没事，换成 Xcode 27 就全平台起不来了。
+	     窗口现在由 SceneDelegate 建（`UIWindow(windowScene:)`）。
+	     `$(PRODUCT_MODULE_NAME)` 由 Xcode 替换成 HangYuanTong，别手写死。 -->
+	<key>UIApplicationSceneManifest</key>
+	<dict>
+		<key>UIApplicationSupportsMultipleScenes</key>
+		<false/>
+		<key>UISceneConfigurations</key>
+		<dict>
+			<key>UIWindowSceneSessionRoleApplication</key>
+			<array>
+				<dict>
+					<key>UISceneConfigurationName</key>
+					<string>Default Configuration</string>
+					<key>UISceneDelegateClassName</key>
+					<string>$(PRODUCT_MODULE_NAME).SceneDelegate</string>
+				</dict>
+			</array>
+		</dict>
+	</dict>
+	<!-- 空白启动屏：不加这条，iOS 会按 iPhone 6 的尺寸渲染整页，
+	     刘海两侧和底部会留黑边。
+	     🔴 `UIColorName` 不要写成**空字符串** —— 那是在让系统去 Assets.car
+	        里找一个名字为空的颜色。有资产目录时它只是被忽略，没有资产目录时
+	        启动屏构建失败。空字典就够了：键在，就是现代启动屏；内容空，
+	        就是系统默认底色。
+	     ⚠️ 2026-12-01 复盘：0.57.0 装上去仍然闪退，真因不是这里，是上面缺
+	        `UIApplicationSceneManifest`。这一条只负责「有没有黑边」。 -->
+	<key>UILaunchScreen</key>
+	<dict/>
+	<key>UIRequiredDeviceCapabilities</key>
+	<array>
+		<string>arm64</string>
+	</array>
+	<key>UISupportedInterfaceOrientations</key>
+	<array>
+		<string>UIInterfaceOrientationPortrait</string>
+	</array>
+	<key>UIViewControllerBasedStatusBarAppearance</key>
+	<true/>
+	<!-- 🔴 教务系统是 http://jwglxt.zua.edu.cn，不是 https。
+	     不放开 ATS，所有教务请求会被系统直接掐掉，表现是「一行数据都没有」，
+	     而且**不会报错** —— 这是最容易查半天的那种故障。 -->
+	<key>NSAppTransportSecurity</key>
+	<dict>
+		<key>NSAllowsArbitraryLoads</key>
+		<true/>
+	</dict>
+	<!-- 更新页和关于页要从 hobson.cc 取，走 https，上面那条已经覆盖。 -->
+	<key>UIApplicationSupportsIndirectInputEvents</key>
+	<true/>
+	<!-- 饮水充值时把服务端签好的 orderInfo 递给支付宝收银台（alipays://）。
+	     🔴 `canOpenURL` 只认这里声明过的 scheme：没写 alipays 时它**永远**返回
+	        false，于是「装了支付宝」也被判成没装 —— 界面上是「这个壳打不开支付宝」，
+	        而其实只差这一条声明。 -->
+	<key>LSApplicationQueriesSchemes</key>
+	<array>
+		<string>alipays</string>
+		<string>alipay</string>
+	</array>
+	<!-- 「加进日历」那一项。用系统的新建事件界面，用户看一眼点保存才真写进去，
+	     所以只要读+写的日历权限，不需要别的。 -->
+	<key>NSCalendarsUsageDescription</key>
+	<string>把考试安排加进你的日历，时间地点都填好，你看过再保存。</string>
+	<key>NSCalendarsWriteOnlyAccessUsageDescription</key>
+	<string>把考试安排加进你的日历，时间地点都填好，你看过再保存。</string>
+	<!-- 学校网页里的定位（2026-11-23）。请销假要填「当前所在地」、第二课堂活动
+	     按定位签到，这些页面调的都是浏览器的 navigator.geolocation。
+	     🔴 缺少这一条时 WKWebView **不会**弹授权框，页面直接拿到
+	        PositionUnavailableError —— 界面上就是一句「无法定位」，
+	        不报错、不提示，看不出是 App 少了一条声明。
+	     只在页面真的问定位时才由系统弹框，App 自己不会主动要。 -->
+	<key>NSLocationWhenInUseUsageDescription</key>
+	<string>学校的请销假、活动签到要确认你在哪儿，只在你打开那些页面时用一次。</string>
+</dict>
+</plist>

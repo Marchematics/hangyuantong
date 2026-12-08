@@ -1,0 +1,10 @@
+{
+  "_说明": "这个文件决定 App 里「关于本项目 → 联系我」显示什么。改完重新上传网站即可，不用重新打包发版 —— 已经装出去的旧版本下次打开就是新的。contact.id 填了就显示，留空就整块不出现（不会留空壳）。contact.join 只能是 https 且必须是这几个站之一：qm.qq.com / hobson.cc / github.com / cnb.cool / wiki.zua.fan。notice 是弹层顶部那句临时提示，留空就不显示。",
+  "updated": "2026-11-02",
+  "notice": "",
+  "contact": {
+    "label": "QQ",
+    "id": "2172634779",
+    "join": ""
+  }
+}

@@ -1,0 +1,53 @@
+name: HangYuanTong
+options:
+  bundleIdPrefix: com.hobson
+  deploymentTarget:
+    iOS: "15.0"
+  createIntermediateGroups: true
+
+targets:
+  HangYuanTong:
+    type: application
+    platform: iOS
+    sources:
+      - path: HangYuanTong
+        excludes:
+          - "web/**"
+          - "Info.plist"
+      # 🔴 界面目录必须作为**整目录引用**（folder reference）打进 bundle，
+      #    不能在 Xcode 里摊平成一堆文件 —— `index.html` 里那些相对路径
+      #    （`app.js`、`app.css`）是靠目录结构找的，摊平就全部 404。
+      #    这一条对应安卓的 `assets/web`。
+      #
+      #    ⚠️ XcodeGen 没有 target 级的 `resources:` 这个 key，资源要靠
+      #    sources 里的 buildPhase 指定。写成 `resources:` 会被**静默忽略**，
+      #    编译能过、装上一看是白屏。
+      - path: HangYuanTong/web
+        type: folder
+        buildPhase: resources
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.hobson.hangyuantong
+        # 🔴 这两行是**本地兜底**，CI 每次都用 mobile/ios/version.json 的值覆盖
+        #    （codemagic.yaml「编译」那步传 MARKETING_VERSION / CURRENT_PROJECT_VERSION，
+        #    「打 ipa」那步还会从包内读回来核对）。以前兜底写的是 0.1.0/1，
+        #    本地 xcodegen + xcodebuild 出来的包版本就是 0.1.0 —— SideStore 认为
+        #    没有更新，装上去还是旧版。改版时和 version.json 一起动。
+        MARKETING_VERSION: "0.57.1"
+        CURRENT_PROJECT_VERSION: "339"
+        # 桌面图标：Assets.xcassets/AppIcon.appiconset（0.56.1 补的，
+        # 之前完全没有资产目录 ⇒ ipa 里零 AppIcon，桌面一块空白）。
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        INFOPLIST_FILE: HangYuanTong/Info.plist
+        SWIFT_VERSION: "5.0"
+        TARGETED_DEVICE_FAMILY: "1"
+        IPHONEOS_DEPLOYMENT_TARGET: "15.0"
+        # 云编译不签名，产出未签名 ipa，再由 SideStore 用用户自己的
+        # Apple ID 重签。这里不签名是有意的，别改成自动签名 ——
+        # 自动签名需要在 CI 里放证书，那等于把私钥交出去。
+        CODE_SIGNING_ALLOWED: "NO"
+        CODE_SIGN_IDENTITY: ""
+        ENABLE_BITCODE: "NO"
+        ONLY_ACTIVE_ARCH: "NO"
+    scheme:
+      testTargets: []

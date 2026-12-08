@@ -1,0 +1,2544 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>航院通</title>
+<!-- ===== 内容安全策略（2026-11-10）=====
+     这一页里**没有任何内联脚本**（只有下面两个 <script defer src>），
+     也没有 <iframe>、<form>、javascript: 链接 —— 所以这组规则可以写得比较紧，
+     不用担心把现有东西挡掉。
+
+     🔴 为什么值得加：页面上 100 多处 innerHTML，拼进去的字符串来自教务、
+        学习通、门户、公告这些**别人写的系统**。转义（esc/escAttr）已经做了，
+        但少写一处就是一个能跑的 XSS —— 而这个 origin 下面挂着 NativeBridge
+        （读得到本地存着的账号密码）。CSP 是第二道闸：就算漏转义一处，
+        inline 事件和外部脚本也执行不了。
+
+     · script-src 里带 `file:`：本地用浏览器直接打开 index.html 调试时，
+       文档是 file:// 源，`'self'` 匹配不到 file:，不带这一项调试时脚本全被挡。
+       APK 里页面跑在 https://app.local，走的是 `'self'`。
+     · 不放 `'unsafe-inline'`、不放 `data:`：那正是我们要挡的两种注入。
+     · style 必须放 `'unsafe-inline'`：配色、进度条、时间轴都是行内 style。
+     · img/media 放开 http(s)/data:/blob:：课程图标、头像、扫码预览流在这里面。
+     · connect-src 放开 *：教务、门户、学习通的接口几十个域名，列不全。 -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'self' file: data: blob: https: http:; script-src 'self' file:; style-src 'self' 'unsafe-inline' file:; img-src 'self' file: data: blob: https: http:; media-src 'self' blob: file:; font-src 'self' file: data:; connect-src *; object-src 'none'; frame-src 'none'; form-action 'none'; base-uri 'none'">
+<!-- 2026-11-10 加 interactive-widget=resizes-content：软键盘弹起来时
+     让布局视口跟着缩，而不是盖在页面上。我们的壳是 100dvh 的，
+     不声明这个的话，登录页、反馈页那种靠下的输入框会被键盘压住，
+     用户得先关键盘才看得见自己在打什么。
+     不认识的浏览器会忽略这一项，不影响别的。 -->
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, maximum-scale=1, user-scalable=no, interactive-widget=resizes-content">
+<meta name="theme-color" content="#f5f6f8" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#101114" media="(prefers-color-scheme: dark)">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="航院通">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="stylesheet" href="app.css">
+<!-- @stats -->
+<!-- 控制台（数据台）的样式和脚本：正式版的包里**没有**这两个文件，
+     这一段会被 build_apk.py 的 stage_assets 整段剪掉（连同上下的页面片段）。
+     两边都留着 @stats 标记，判断「剪干净了没」就靠它们。 -->
+<link rel="stylesheet" href="stats.css">
+<!-- /@stats -->
+</head>
+<body>
+
+<!-- 图标精灵表。目前只有「显示密码」那一对眼睛 —— 它在两个静态密码框
+     和两个动态渲染的密码框里都要用，内联四遍的话改一处必漏三处。 -->
+<svg class="sprite" aria-hidden="true" focusable="false"><defs>
+  <symbol id="i-eye" viewBox="0 0 24 24">
+    <path d="M2 12s3.6-6.5 10-6.5S22 12 22 12s-3.6 6.5-10 6.5S2 12 2 12z"/>
+    <circle cx="12" cy="12" r="2.6"/>
+  </symbol>
+  <symbol id="i-eye-off" viewBox="0 0 24 24">
+    <path d="M4 4l16 16"/>
+    <path d="M9.9 5.7A10.6 10.6 0 0 1 12 5.5c6.4 0 10 6.5 10 6.5a18 18 0 0 1-3.3 4.1"/>
+    <path d="M6.3 7.7A17.6 17.6 0 0 0 2 12s3.6 6.5 10 6.5a10.7 10.7 0 0 0 3.3-.5"/>
+    <path d="M9.6 9.9a2.9 2.9 0 0 0 4 4"/>
+  </symbol>
+  <!-- ===== 学校应用的那十枚图标（2026-11-19）=====
+       为什么画成一套细线：这一页已经有「四格」（缴费/报修/座位/借阅）
+       那种带边框的方块，再来一套实心彩色图标，两种语汇会打架。
+       线宽和颜色都交给 `.schcell svg` 的 CSS（stroke: currentColor），
+       这样深色模式、按下态都不用各写一遍。 -->
+  <symbol id="i-sch-holiday" viewBox="0 0 24 24">
+    <path d="M14 4h4.6v16H14"/>
+    <path d="M3.8 12h8.4"/>
+    <path d="M9.4 8.6l3.4 3.4-3.4 3.4"/>
+  </symbol>
+  <symbol id="i-sch-leave" viewBox="0 0 24 24">
+    <path d="M6 3.6h8l4 4v12.8H6z"/>
+    <path d="M14 3.6v4h4"/>
+    <path d="M9 13.6l2 2 3.6-4"/>
+  </symbol>
+  <symbol id="i-sch-feedback" viewBox="0 0 24 24">
+    <path d="M4 6h16v10H10l-4.6 3.6V16H4z"/>
+    <path d="M8.4 10.6h7"/>
+    <path d="M8.4 13.2h4.4"/>
+  </symbol>
+  <symbol id="i-sch-health" viewBox="0 0 24 24">
+    <path d="M12 20s-7-4.4-7-9.2A4.3 4.3 0 0 1 12 7.6a4.3 4.3 0 0 1 7 3.2C19 15.6 12 20 12 20z"/>
+  </symbol>
+  <symbol id="i-sch-collect" viewBox="0 0 24 24">
+    <path d="M9 4.2h6v2.9H9z"/>
+    <path d="M6.8 5.6H5v14.6h14V5.6h-1.8"/>
+    <path d="M8.4 11.2h7.2"/>
+    <path d="M8.4 15h4.8"/>
+  </symbol>
+  <symbol id="i-sch-job" viewBox="0 0 24 24">
+    <rect x="3.6" y="7.6" width="16.8" height="11.8" rx="2"/>
+    <path d="M9 7.6V5.4h6v2.2"/>
+    <path d="M3.6 12.6h16.8"/>
+  </symbol>
+  <symbol id="i-sch-youth" viewBox="0 0 24 24">
+    <path d="M12 3.8l2.6 5.3 5.8.8-4.2 4.1 1 5.8-5.2-2.7-5.2 2.7 1-5.8-4.2-4.1 5.8-.8z"/>
+  </symbol>
+  <symbol id="i-sch-sign" viewBox="0 0 24 24">
+    <circle cx="12" cy="12" r="8.2"/>
+    <path d="M8.3 12.2l2.6 2.6 4.8-5.2"/>
+  </symbol>
+  <symbol id="i-sch-credit" viewBox="0 0 24 24">
+    <rect x="5" y="3.6" width="14" height="16.8" rx="2.4"/>
+    <path d="M8.6 8.6h6.8"/>
+    <path d="M8.6 12h6.8"/>
+    <path d="M8.6 15.4h4.2"/>
+  </symbol>
+  <symbol id="i-sch-bpm" viewBox="0 0 24 24">
+    <path d="M4 20V9l8-5 8 5v11"/>
+    <path d="M3 20h18"/>
+    <path d="M9.6 20v-5.6h4.8V20"/>
+  </symbol>
+  <symbol id="i-sch-seal" viewBox="0 0 24 24">
+    <circle cx="12" cy="9.6" r="5"/>
+    <path d="M9.6 15.2h4.8"/>
+    <path d="M6.6 19.4h10.8"/>
+  </symbol>
+</defs></svg>
+
+<div id="app">
+
+  <!-- ================= 课程表 ================= -->
+  <section class="page" id="page-schedule">
+    <header class="weekbar">
+      <button class="wk-btn" id="wkPrev" aria-label="上一个">
+        <svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg>
+      </button>
+      <!-- 这一整块点了会打开「跳到第几周」弹层（里面还有「看校历」「学期设置」）。
+           以前没有任何视觉暗示，等于藏起来了 —— 补一个 ▾，
+           用「能展开」这个通用符号把它露出来。
+           ⚠️ 它**不是**直接打开校历，aria-label 别写错。 -->
+      <button class="wk-title" id="wkTitle" aria-label="跳到第几周">
+        <span class="wk-t1">
+          <b id="wkNum">第 1 周</b>
+          <svg class="wk-caret" viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></svg>
+        </span>
+        <span class="wk-range" id="wkRange"></span>
+      </button>
+      <button class="wk-btn" id="wkNext" aria-label="下一个">
+        <svg viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></svg>
+      </button>
+      <button class="wk-today" id="wkToday">今天</button>
+      <!-- 空教室从底部 tab 收进来（底部固定 5 个）。放这里而不是藏进「我的」：
+           找自习室和看课表是同一件事的两个方向 —— 「我这会儿有课吗 / 哪间空着」。
+           🔴 以前这里只有一个门图标，用户根本不知道那是干嘛的（用户原话：
+              「就一个图标，用户很难知道那是干嘛的」）⇒ 改成**图标 + 文字**。
+              图标负责「教室」的联想，文字负责说清楚。 -->
+      <button class="wk-btn wk-lab" id="wkRooms" aria-label="找空教室">
+        <svg viewBox="0 0 24 24"><path d="M5 20V6a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v14"/><path d="M3 20h18"/><circle cx="14.6" cy="13" r="1"/></svg>
+        <span class="wk-lab-t">空教室</span>
+      </button>
+      <!-- 视图切换以前是个网格图标 —— 网格能表示「周视图」，但表示不了
+           「点一下会换一种」。改成直接写当前视图的一个字，点了就换，
+           跟分段控件的习惯一致。 -->
+      <button class="wk-btn wk-view" id="viewToggle" aria-label="切换周视图和日视图">
+        <span id="wkViewLab">周</span>
+      </button>
+      <!-- 课表页也要能刷新：以前只有「我的」里那一行和成绩/考试页右上角能刷，
+           课表是每天看得最多的一页，想拉一次新课表得点进「我的」——
+           多绕一层，而且没人会想到刷新藏在设置里。 -->
+      <!-- 一起看课表（0.53.0 第二版，2026-11-18）。
+           🔴 为什么是「工具栏里一颗图标」而不是顶上一整条：
+              小屏（真机 360×712）上课表本来就刚好一屏，只余 9px。
+              加一条 52px 的入口条 ⇒ 第 10 节被顶到屏幕外 47px
+              （check_one_screen / check_ios_webkit 量的就是这个）。
+              图标不占高度，紫色底让它在一片灰图标里看得出来。
+           放在刷新左边：顶栏最后一个控件一直是刷新（右上角那颗），
+           位置不变式有判据在咬，不为了让新东西更显眼去动它。
+           🔴 没有关联时**也要显示**：第一版在没关联时整条 hidden，
+              「有这个功能」就只有已经用过的人知道。 -->
+      <button class="wk-btn wk-pair" id="wkPair" aria-label="一起看课表" hidden>
+        <span class="wkp-ico" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="8.2" cy="8.4" r="3.1"/><path d="M2.6 19a5.6 5.6 0 0 1 11.2 0"/><circle cx="17.2" cy="9.4" r="2.6"/><path d="M14.6 19a4.9 4.9 0 0 1 6.6-3.8"/></svg></span>
+      </button>
+      <button class="wk-btn" id="schRefresh" aria-label="刷新课表">
+        <svg viewBox="0 0 24 24"><path d="M20 11a8 8 0 1 0-2.3 5.7"/><path d="M20 5v6h-6"/></svg>
+      </button>
+    </header>
+
+    <div class="scroll tight" id="schScroll">
+      <!-- 2026-11-13：这次没读到课表时，屏幕上摆的是**上次同步的那份**。
+           必须自己说出来 —— 否则用户看到的是一张完全正常的课表，
+           不知道它可能已经过期了（这正是「课表和个人信息都没了」那次
+           反过来的一半：那次是把它清了，这次是不许清、但要说明）。 -->
+      <p class="stalebar" id="schStale" hidden></p>
+      <div class="empty" id="schEmpty" hidden>
+        <div class="empty-ico">
+          <svg viewBox="0 0 24 24"><rect x="3" y="4.5" width="18" height="16" rx="3"/><path d="M3 9.5h18M8 3v3M16 3v3"/></svg>
+        </div>
+        <h2>还没绑定教务处账号</h2>
+        <p>绑定后就能把课表和成绩同步到手机，之后断网也能看。</p>
+        <button class="btn primary" id="goBind">去绑定</button>
+        <!-- 电脑上已经绑过的时候不用再输一次密码（换手机、清了缓存都会遇到） -->
+        <button class="btn quickbox" id="goQuick" hidden>
+          直接同步 <span class="qwho"></span>
+        </button>
+      </div>
+
+      <!-- 翻页轨道：同时放「上一周 / 本周 / 下一周」三页。
+           只放一页的话，手指一拖就把唯一那页推走了，底下是空白 ——
+           看起来就是「先全白一下，再蹦出下一页」。
+           左边那条「节次 / 时间」栏**不在轨道里**，它固定不动：
+           放进轨道的话，滑到一半屏幕上会出现两条时间栏。 -->
+      <div class="grid-wrap" id="gridWrap" hidden>
+        <div class="gutter" id="wkGutter"></div>
+        <!-- 轨道外面必须再套一层**不动**的裁剪盒（和日视图的 .day-wrap 同一个道理）。
+             以前是让时间栏自己「画一层和页面一样的底」去盖住滑过来的相邻页，
+             而那一层底在真机 WebView 上和身后的页面永远对不齐 ——
+             用户 2026-11-09 两次说「左上角还是没衔接上」。
+             改成：时间栏完全不画底，相邻页由外面这层裁掉，缝就不存在了。 -->
+        <div class="wk-wrap" id="wkWrap">
+          <div class="track" id="wkTrack"></div>
+        </div>
+      </div>
+
+      <!-- 「现在这节 / 下一节」那条。
+           数据全是本地现成的（课表 + 上课时间 + 当前时间），不打服务器。
+           只在日视图看今天的时候出现 —— 翻到明天还写「下一节 14:00」
+           就成假话了。 -->
+      <div class="daynext" id="dayNext" hidden></div>
+
+      <!-- 日视图也用同一条轨道。外面必须再套一层负责裁剪的盒子：
+           `overflow: hidden` 是裁在**内边距盒**上的，直接放在滚动容器里，
+           上一页会从 padding 那 7px 里漏出一条彩边（实测就是这样）。 -->
+      <div class="day-wrap" id="dayWrap" hidden>
+        <div class="track" id="dayView"></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ================= 考试（成绩并进来了） ================= -->
+  <section class="page" id="page-exams" hidden>
+    <header class="pagehead">
+      <h1 id="exHead">学习</h1>
+      <!-- 这一格属于哪一类（外部平台 / 学校平台）。
+           2026-11-12：原来这两个名字是塞在导航条里的两个小标题，
+           各占 45/55px，六颗 chip 加起来 479px —— 在 412 屏上「考试 / 成绩 / 学分」
+           直接滚出屏幕外，用户看到的只有「外部平台」那一组。
+           名字挪到标题旁边当眉标：一眼看得见来源，又不再跟导航抢宽度。 -->
+      <span class="exgroup" id="exGroup">外部平台</span>
+      <button class="ghost-btn" id="examRefresh" aria-label="刷新">
+        <svg viewBox="0 0 24 24"><path d="M20 11a8 8 0 1 0-2.3 5.7"/><path d="M20 5v6h-6"/></svg>
+      </button>
+    </header>
+
+    <!-- 成绩原来单独占一个底部 tab。用户 2026-10-19 说：
+         「查询成绩使用的频率比较低，不需要单独列出」——
+         一个学期就期末看几次，占着一个常驻入口不值当。
+         现在几块内容共用这一屏，靠这个分段切换。
+         2026-10-22 又把学习通并进来、整个 tab 改叫「学习」：
+         进去先看学习通，考试 / 成绩 / 学分是它的子选项。 -->
+    <!-- ================= 学习页的导航 =================
+         2026-11-04 用户要求按**来源**分两类：
+           外部平台 = 学习通、中国大学 MOOC 这类第三方学习网站
+           学校平台 = 考试、成绩、学分这些教务的数据
+
+         🔴 为什么是「一行 + 分组标签」，不是上下两行（外部/学校 各一行）：
+            上下两层要多占 46px，而学习通页在 360×712 上本来只剩 9px 余量
+            （check_one_screen 量的：534 / 544），加一行直接超 37px。
+            分类靠标签表达，不靠换行 —— 一行里也能一眼看出哪几颗是一组。
+
+         以后再接平台：往「外部平台」那组里加一颗 chip 就行，
+         学校那组一个字都不用动。 -->
+    <div class="exnav" id="exNav"></div>
+
+    <!-- ---------------- 外部平台（学习通 / 中国大学 MOOC / 以后更多） --------
+         只读 —— 不签到、不刷课、不自动答题、不代交。
+         作业挂在每门课下面，32 门课要 40 秒，所以是「检查一次 → 缓存 →
+         写清更新于何时」，不是实时。 -->
+    <div class="scroll" id="exViewAll">
+      <!-- 学习通（原 exViewCx，id 保留：判据脚本按它找元素） -->
+      <div id="exViewCx">
+        <div id="cxBody"></div>
+      </div>
+
+      <!-- 中国大学 MOOC（0.45.0 新增） -->
+      <div id="exViewMooc" hidden>
+        <div id="moocBody"></div>
+      </div>
+
+      <!-- ---------------- 学校平台（考试 / 成绩 / 学分） ----------------
+           这一组是教务系统的数据，跟第三方平台分开放 ——
+           它们的「可信度」和「更新节奏」都不一样：教务一个学期才变动几次，
+           平台天天有作业。混在一起会让人分不清哪条该今天处理。 -->
+
+    <!-- ---------------- 考试视图 ---------------- -->
+    <div id="exViewExam">
+      <!-- 选学期。放在 empty / body 两个分支**外面**：
+           某一学期没排考时列表是空的，chip 要是也跟着藏起来，
+           人就再也切不回别的学期了。 -->
+      <div class="chips" id="exChips" hidden></div>
+
+      <!-- 绑定后会把「他在读的每一学期」的考试都提前拉一遍，
+           这样切学期是瞬间出结果。这里只是把进度说出来 ——
+           不然用户会以为切过去那一下的等待是白等的。 -->
+      <div class="expf" id="exPrefetch" hidden></div>
+
+      <div class="exloading" id="exLoading" hidden>正在取这一学期的考试安排…</div>
+
+      <div class="empty" id="exEmpty" hidden>
+        <div class="empty-ico">
+          <svg viewBox="0 0 24 24"><path d="M6 3h12a1 1 0 0 1 1 1v17l-7-3.5L5 21V4a1 1 0 0 1 1-1z"/></svg>
+        </div>
+        <h2 id="exEmptyTitle">还没有考试安排</h2>
+        <p id="exEmptyText">绑定账号后会自动同步一次。</p>
+        <button class="btn primary" id="goBind3" hidden>去绑定</button>
+        <button class="btn" id="exRetry" hidden>再试一次</button>
+      </div>
+
+      <div id="exBody" hidden>
+        <div class="exsum" id="exSummary"></div>
+        <div class="exlist" id="exList"></div>
+      </div>
+    </div>
+
+    <!-- ---------------- 成绩视图 ---------------- -->
+    <div id="exViewGrade" hidden>
+      <div class="empty" id="grEmpty" hidden>
+        <div class="empty-ico">
+          <svg viewBox="0 0 24 24"><path d="M4 19V5M4 19h16"/><path d="M8 15l4-5 3 3 4-6"/></svg>
+        </div>
+        <h2>还没有成绩数据</h2>
+        <p>绑定账号后会自动同步一次。</p>
+        <button class="btn primary" id="goBind2">去绑定</button>
+      </div>
+
+      <div id="grBody" hidden>
+        <div class="sumcard">
+          <div class="sum-main">
+            <span class="sum-label">平均绩点</span>
+            <b id="grGpa">—</b>
+          </div>
+          <div class="sum-side">
+            <div><b id="grCredits">—</b><span>总学分</span></div>
+            <div><b id="grCount">—</b><span>门数</span></div>
+          </div>
+        </div>
+
+        <!-- 每学期一根柱子。只有总绩点的话，3.11 → 2.06 这种「掉一档」
+             会被平均成 2.51，看上去什么事都没有。 -->
+        <div class="gptrend" id="grTrend" hidden></div>
+
+        <div class="chips" id="grChips"></div>
+        <div class="grfind">
+          <input class="grfind-in" id="grFind" type="search" inputmode="search"
+                 placeholder="搜课程名或课程号" autocomplete="off" enterkeyhint="search">
+          <button class="grfind-sort" id="grSort">默认排序</button>
+        </div>
+        <div class="gradelist" id="grList"></div>
+      </div>
+    </div>
+
+    <!-- ---------------- 学分视图 ----------------
+         培养计划（应修）和成绩（已修）对出来的进度。
+         放在这里而不是底部 tab：它跟成绩是同一件事的两种看法，
+         一学期看两三次，不值得再占一个常驻入口。 -->
+    <div id="exViewCredit" hidden>
+      <div class="empty" id="crEmpty" hidden>
+        <div class="empty-ico">
+          <svg viewBox="0 0 24 24"><path d="M4 19V5M4 19h16"/><path d="M8 15l4-5 3 3 4-6"/></svg>
+        </div>
+        <h2 id="crEmptyTitle">还没算出来</h2>
+        <p id="crEmptyText">绑定账号后会自动同步培养计划和成绩。</p>
+        <button class="btn primary" id="goBind5" hidden>去绑定</button>
+      </div>
+
+      <div id="crBody" hidden></div>
+    </div>
+    </div><!-- /#exViewAll -->
+  </section>
+
+  <!-- ================= 校园公告 =================
+       为什么单独占一个 tab 而不是塞进课表页顶部：用户 2026-10-21 明确要
+       「独立列表页，放到中间栏」。它的性质和别的页不一样 —— 课表/考试/空教室
+       都是「查我自己的数据」，公告是「学校最近在干什么」，进来就是要扫一遍。
+
+       🔴 这一页**不需要登录**。六个源都是学校各部门的公开网页，
+          没绑教务账号也能看 —— 刚装完 App 的人至少有个东西是能用的。 -->
+  <section class="page" id="page-notice" hidden>
+    <header class="pagehead">
+      <!-- 0.38.0 补的。公告是从「功能」页进来的一行入口，是个**子页**，
+           可它原来只有右上角一颗刷新 —— 用户进来之后找不到出去的路
+           （网页版没有安卓那个返回键）。子页一律要有可见的返回。 -->
+      <button class="ghost-btn back" id="ntBack" aria-label="返回功能">
+        <svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg>
+      </button>
+      <h1>公告</h1>
+      <button class="ghost-btn" id="ntRefresh" aria-label="刷新公告">
+        <svg viewBox="0 0 24 24"><path d="M20 11a8 8 0 1 0-2.3 5.7"/><path d="M20 5v6h-6"/></svg>
+      </button>
+    </header>
+
+    <div class="scroll">
+      <!-- ===== 消息提醒（0.52.1 v12 起：钉钉 / 完美校园）=====
+           两家都读不到里面的数据，唯一能拿到的是**系统通知栏**那一条。所以这一块
+           不是"接入了钉钉"，而是"把推送里的那句话抄一份放这里"。
+           钉钉：学校用的是专有版（图标叫「郑州航院」，包名 rimet.zzhy）；
+           完美校园：它的「校园卡通知」里就带消费金额和余额。
+
+           🔴 整块默认 hidden，只有原生侧真的存在这个能力（`NativeApi.ding.state()`
+              不是 null）才显示。网页版、老 APK 上它一个像素都不占。
+           🔴 文案不写"授权后可以读取您的通知"这种笼统说法 —— 用户要能一眼看出
+              我们只抄钉钉、只存本机。 -->
+      <div class="dingbox" id="dingBox" hidden>
+        <div class="dinghd">
+          <i class="dingico" aria-hidden="true">讯</i>
+          <div class="dingtx">
+            <b>消息提醒</b>
+            <span id="dingSub"></span>
+          </div>
+          <button class="dingact" id="dingAct" type="button"></button>
+        </div>
+        <div class="dinglist" id="dingList" hidden></div>
+      </div>
+
+      <!-- 分类 chip。数字是**这一层有几条**，让用户先看到分布：
+           大部分时候「要办事」二十几条、「影响出行」两三条，
+           一眼就知道哪些该看、哪些可以略过。 -->
+      <div class="chips" id="ntChips" hidden></div>
+
+      <!-- 「6 个来源 · 52 条 · 10-20 15:30 更新」。
+           来源数和条数都要露出来 —— 少一个源的时候用户得能发现，
+           不然「今天怎么只有 3 条」会被当成「学校没发通知」。 -->
+      <div class="ntsum" id="ntSum" hidden></div>
+
+      <!-- 有源没取到时单独警告一行。绝不安静地少一块。 -->
+      <div class="ntwarn" id="ntWarn" hidden></div>
+
+      <div class="exloading" id="ntLoading" hidden>正在从学校各部门的网站取公告…</div>
+
+      <div class="empty" id="ntEmpty" hidden>
+        <div class="empty-ico">
+          <svg viewBox="0 0 24 24"><path d="M4 10v4a1 1 0 0 0 1 1h2.5L14 19V5L7.5 9H5a1 1 0 0 0-1 1z"/><path d="M17.5 8.5a5 5 0 0 1 0 7"/></svg>
+        </div>
+        <h2 id="ntEmptyTitle">还没取到公告</h2>
+        <p id="ntEmptyText">公告来自学校各部门的公开网页，不需要登录。</p>
+        <button class="btn primary" id="ntRetry">再试一次</button>
+      </div>
+
+      <div class="ntlist" id="ntList" hidden></div>
+    </div>
+  </section>
+
+  <!-- ================= 校历 ================= -->
+  <!-- 为什么单独一页而不是塞进课表：课表回答「今天上什么」，校历回答
+       「现在第几周、下一件事什么时候、还有几天放假」—— 后者是一个学期
+       看十几次的查询，藏在课表里等于没有。
+       🔴 这一页**不打任何网络**：日期全写在 app.js 的 CAL_DATA 常量里，
+          学校改版、断网、账号过期都不影响。校历一个学期只变一次，
+          为它每次去抓网页不值得，抓不到还会显示成「没有校历」。 -->
+  <section class="page" id="page-calendar" hidden>
+    <header class="pagehead">
+      <!-- 校历和空教室不再是底部 tab，是从课表页进来的「子页」，
+           所以必须有可见的返回 —— 网页版没有安卓那个返回键。 -->
+      <button class="ghost-btn back" id="calBack" aria-label="返回课表">
+        <svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg>
+      </button>
+      <h1>校历</h1>
+    </header>
+
+    <div class="scroll">
+      <!-- 这一屏唯一的问题：「现在第几周」。所以最大的字是周次，
+           下面那条进度条是同一个数的图形版，不重复放第二遍数字。 -->
+      <div class="calhero" id="calHero">
+        <div class="calhero-lab" id="calLab">2026–2027 学年 · 第一学期</div>
+        <div class="calhero-main">
+          <b id="calWeek">第 7 周</b>
+          <span id="calRange">10.19 – 10.25</span>
+        </div>
+        <div class="calprog"><i id="calFill"></i></div>
+        <p class="calfind" id="calFind"></p>
+      </div>
+
+      <div id="calBody"></div>
+
+      <p class="calnote">
+        按学校《2026–2027 学年校历》抄的关键日期。临时调整以学校通知为准。
+      </p>
+
+      <!-- 「作业进日历」（0.52.3 v6）：从「学习」页列表底下搬来的。
+           为什么是这一页：校历和它是同一件事的两面 —— 一个看日期，一个把
+           作业截止交给系统日历。做成一整行按钮会打破「一屏装下」，
+           所以用 linkbtn（次要动作退成一行字）。
+           🔴 一条截止时间都没读到时点了会弹「没有写截止时间的作业」，
+              不会假装导出了一份空日历。 -->
+      <button class="linkbtn calics" id="calIcs">把作业截止导出到日历</button>
+    </div>
+  </section>
+
+  <!-- ================= 空闲教室 ================= -->
+  <section class="page" id="page-rooms" hidden>
+    <header class="pagehead">
+      <button class="ghost-btn back" id="rmBack" aria-label="返回课表">
+        <svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg>
+      </button>
+      <h1>空闲教室</h1>
+      <button class="ghost-btn" id="rmRefresh" aria-label="重新查询">
+        <svg viewBox="0 0 24 24"><path d="M20 11a8 8 0 1 0-2.3 5.7"/><path d="M20 5v6h-6"/></svg>
+      </button>
+    </header>
+
+    <div class="scroll">
+      <div class="empty" id="rmEmpty" hidden>
+        <div class="empty-ico">
+          <svg viewBox="0 0 24 24"><path d="M5 20V6a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v14"/><path d="M3 20h18"/><circle cx="14.6" cy="13" r="1"/></svg>
+        </div>
+        <h2>还没绑定教务处账号</h2>
+        <p>空教室是学校教务系统里的实时数据，要先绑定才能查。</p>
+        <button class="btn primary" id="goBind4">去绑定</button>
+      </div>
+
+      <div id="rmMain" hidden>
+        <!-- 查什么：日期 + 节次。这两项每次都会变，所以放在最上面，
+             而且只用点一下（chip），不让人去滚日期轮盘。 -->
+        <div class="card rmq">
+          <div class="rmq-row">
+            <span class="rmq-k">日期</span>
+            <div class="chips rmq-chips" id="rmDays"></div>
+          </div>
+          <div class="rmq-row">
+            <span class="rmq-k">时段</span>
+            <div class="chips rmq-chips" id="rmSpans"></div>
+          </div>
+          <!-- 「要求」这一行只在选中的时段跨两个以上大节时才出现：
+               「整段都空」= 这几节全都不排课（学校接口直接支持，一次查询）；
+               「任一段空」= 其中有一个大节空就算（按大节分别查、再合并）。 -->
+          <div class="rmq-row" id="rmModeRow" hidden>
+            <span class="rmq-k">要求</span>
+            <div class="chips rmq-chips" id="rmModes"></div>
+          </div>
+          <div class="rmq-hint" id="rmHint"></div>
+          <button class="btn primary block" id="rmGo">查询空闲教室</button>
+          <!-- 原生日期选择器：安卓 WebView 里点一下就是系统日历，
+               比自己做一套滚轮靠谱得多。放在按钮旁边看不见的地方，
+               由「其他」那个 chip 触发。 -->
+          <input type="date" id="rmDate" class="rmdate">
+        </div>
+
+        <!-- 筛选默认收起：绝大多数时候只想知道「这一节哪儿空着」，
+             三个下拉天天摆在最上面只会把结果挤到屏幕外。 -->
+        <div class="card">
+          <button class="row tap" id="rmFilterRow">
+            <span class="k">筛选</span>
+            <span class="rowend">
+              <span class="v muted" id="rmFilterSum">不限</span>
+              <svg class="rowico" id="rmFilterIco" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg>
+            </span>
+          </button>
+          <div class="rmfilter" id="rmFilterBox" hidden></div>
+        </div>
+
+        <div class="rmloading" id="rmLoading" hidden>正在查空教室…</div>
+
+        <div class="card warncard" id="rmErrCard" hidden>
+          <h2>没查成</h2>
+          <p class="sub" id="rmErrText"></p>
+          <!-- 🔴 0.52.1：这颗按钮原来是灰底描边（.btn），而它正躺在浅黄底的
+               失败卡里 —— 灰度几乎一样，看着像「不可点」。失败的时候它是这一页
+               **唯一**的动作，按主按钮画。 -->
+          <button class="btn primary block" id="rmRetry">再试一次</button>
+        </div>
+
+        <div class="empty rmfirst" id="rmFirst" hidden>
+          <h2>选好日期和时段，点查询</h2>
+        </div>
+
+        <div id="rmResult" hidden>
+          <div class="rmsum" id="rmSum"></div>
+          <!-- 常去那几间：一行说明 + 一行「你常去的这几间都有课」。
+               课表空着、也没钉过时整块不出现（见 renderRoomResult）。 -->
+          <div class="rmfav" id="rmFav" hidden></div>
+          <!-- 结果跨好几栋楼时给一行分布：800 多间摊在列表里，看不出该去哪栋。
+               0.58.0 v5 起这一行能点：点「03楼」就只看这一栋。 -->
+          <div class="rmdist" id="rmDist" hidden></div>
+          <!-- 连看几天时的一句「三天都空 N 间 / 看全部 N 间」。
+               并集动辄上千行，默认只列每天都有空的；想看全部点这里。 -->
+          <div class="rmdays" id="rmAllBtn" hidden></div>
+          <!-- 容量是学校自己填的，四五百座那种明显不靠谱。一句话说清就够，
+               别解释我们为什么不知道（用户 2026-10-30：面向用户、极简）。 -->
+          <div class="rmnote">容量是学校系统里填的数，可能不准。</div>
+          <div class="rmnotice" id="rmNotice" hidden></div>
+          <!-- 分段查的时候某一段失败了：必须说出来，否则「共 N 间」看着完整、其实缺一块。 -->
+          <div class="rmnotice" id="rmFail" hidden></div>
+          <!-- 整段都空查出 0 间时，同一件事还有个更松的问法，直接给按钮。 -->
+          <div class="rmtip" id="rmHint2" hidden>
+            <p>这段时间没有一间教室整段都空着。</p>
+            <button class="btn block" id="rmHint2Go">换成「任一段空」再查一次</button>
+          </div>
+          <div class="rmlist" id="rmList"></div>
+          <div class="rmtrunc" id="rmTrunc" hidden></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ================= 我的 ================= -->
+  <!-- ================= 校园（智慧门户：一卡通 + 办事） =================
+       为什么单开一页而不是塞进「我的」：这一页装的是**门户**的东西（另一个密码、
+       另一套登录），而「我的」装的是本机设置。混在一起，用户会以为
+       「解除绑定」把门户也一起解了 —— 那两件事本来就是分开的。
+       为什么不用第 6 个 tab：底部只留 5 个，这一页把「一卡通」和「19 个办事入口」
+       合成一件事 —— 都是「去学校办事」。 -->
+  <section class="page" id="page-campus" hidden>
+    <header class="pagehead">
+      <h1>功能</h1>
+      <!-- 慧生活账号（0.54.0 v35，多账号）。
+           🔴 为什么摆在这一行的头上、而不是在饮水卡里另起一行：
+              这一页在真机 360×712 上只剩 5px 余量（check_one_screen_real
+              量出来的「功能 内容 589 / 可用 594」）。加一整行 44px 就要
+              滑一下才看得全，而这一行本身只是「现在用的是谁 + 点开换」。
+              页头是**固定**的那一行，塞进一颗胶囊一分高度都不占，
+              而且滚到哪儿都看得见、点得到。
+           ⚠️ 别改成「尾号」两个字了事：这一段在慧生活那边叫「账号」，
+              用户要认的是自己手机号的后四位。 -->
+      <button class="acctchip" id="wtAcctBar" hidden>
+        <span class="acctchip-in">
+          <span class="acctchip-k">慧生活</span>
+          <b id="wtAcctName">—</b>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>
+        </span>
+      </button>
+      <button class="ghost-btn" id="cpRefresh" aria-label="刷新">
+        <svg viewBox="0 0 24 24"><path d="M20 11a8 8 0 1 0-2.3 5.7"/><path d="M20 5v6h-6"/></svg>
+      </button>
+    </header>
+
+    <div class="scroll">
+      <!-- ===== 并排两张小卡：饮水 / 宿舍电费（2026-11-16 换人）=====
+           这两张是**入口卡**：一眼看到两个钱包各剩多少，点哪张进哪边的明细。
+
+           🔴 2026-11-16 用户原话：「把功能页面顶部那个校园卡余额默认隐藏，
+              太没用了，在航院通登录完美校园会和官方 APP 抢登录，把那个位置换成宿舍电费」。
+              完美校园是**单会话**：我们一登录查余额，手机上官方 App 就被顶下去。
+              校园卡那张因此挪去「我的 → 账号管理 → 完美校园」（点「查看」进弹层），
+              而且**不再一进页面就去查**。
+
+           🔴 为什么不做成一张卡里左右分栏：两个钱包是**两个不同的服务**
+              （慧生活798 的饮水钱包 / 财务处的房间电费），余额也各记各的。
+              并成一张，用户会以为能互相转。
+           🔴 网页版没有完美校园能力时，两张照样画，写「要在手机上登录」——
+              不藏起来。藏了的话 App 和网页的页面高度对不上，
+              `check_one_screen` 量到的高度就不是真机的了（同一页的账号行也是这样处理的）。 -->
+      <div class="pair2" id="cpPair">
+        <button type="button" class="minicard" id="mcWater">
+          <span class="mc-k">饮水余额</span>
+          <span class="mc-v" id="mcWaterV">—</span>
+          <span class="mc-s" id="mcWaterS">接水 · 消费记录</span>
+        </button>
+        <button type="button" class="minicard" id="mcElec">
+          <!-- 🔴 2026-11-18 用户纠正：「这个其实不是宿舍电量，而是空调电量，
+               我们学校只有空调是需要自己付钱的，其他水电都是免费的」。
+               平台那边的房间名就带「空调」二字（`1-101空调`），一直是空调专线表。 -->
+          <span class="mc-k">空调电量</span>
+          <span class="mc-v" id="mcElecV">—</span>
+          <span class="mc-s" id="mcElecS">财务处 · 用电记录</span>
+        </button>
+        <!-- 充值入口（2026-11-29 从下面「消费记录」那一行搬上来）。
+             用户原话：「饮水余额充值按钮放在饮水余额框里吧，按钮小一点」。
+             🔴 它是**第三块栅格**，用 grid-column/row 叠在饮水那张卡的右上角，
+                而不是塞进 `<button id="mcWater">` 里 —— 可点元素套可点元素，
+                点一下两个都响（0.57.0 试过一次，判据当场红两项）。
+             🔴 必须**排在两张卡后面**：自动排布先给它前面的两块占好格子，
+                它自己再显式回到第 1 格叠上去。放中间的话后面那张卡会被挤到第二行。
+             有钱包才出现（`wtRcPaint` 按登录态给 hidden）。
+             🔴 初始必须是 `hidden`：`wtRcPaint()` 只在读回账号之后才跑，中间那一段
+                （没登录 / 首次打开 / JS 还没跑）按钮若默认可见，它就是一个
+                「点了什么都不会发生」的按钮 —— 2026-11-30 用户报「没法充值」
+                有一部分就是这个。 -->
+        <button type="button" class="mc-rc" id="wtRcOpen" aria-expanded="false" hidden><span>充值</span></button>
+      </div>
+
+        <!-- ==================== 取快递（0.55.0）====================
+             用户原话：「github 上有那种可以直接查看所有快递和取件码的，加进来」。
+
+             为什么这里只有**一行**：功能页一屏只剩 96px，而这条本质上是
+             一个入口 —— 真正的列表在 `page-parcel` 那一页。
+             右边那截是我们自己数出来的（不是平台给的）：有待取就写「待取 2 件」，
+             没有就写「收件码会自己进来」，别写「0 件」这种冷数字。
+             🔴 位置在 `#waterOn` **外面**：这张卡跟接水登录没关系，
+                放进去的话没登慧生活的同学永远看不到它（第一次就放错了，
+                截图里那一行是 0×0）。 -->
+        <!-- 取快递 + 场地预约：**一张卡两行**（0.57.0）。
+             🔴 为什么不是两张卡：功能页一屏是硬指标（`check_one_screen_real`
+                量的是「内容 ≤ 可用」），多一张卡就多 44 行高 + 12 卡间距 ——
+                实测顶破 33px，用户要往下滑才能看到最后一张。两行共用一张卡
+                只多一行 44，正好装下。分隔线由 `.row` 自带的 border-bottom 给。
+
+             场地预约的数据来自学校那套「郑航体育」微信预约系统
+             （hy.weiyouyuan.com.cn，东体育馆 / 西训练馆），和取快递一样
+             这里只是**入口**：真正挑场次的那张表在 `page-venue` 那一页。
+             🔴 那套系统的 `.ashx` 查询接口完全不鉴权（实测无 cookie 照样回
+                JSON），所以「看哪儿空着」人人可用；下单才要 openid + 验证码。 -->
+        <div class="card wtpad" id="pcCard">
+          <button class="row tap" id="pcEnter">
+            <span class="k">取快递</span>
+            <span class="rowend">
+              <span class="v muted" id="pcBrief">收件码会自己进来</span>
+              <svg class="rowico" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg>
+            </span>
+          </button>
+          <button class="row tap" id="hyEnter">
+            <span class="k">场地预约</span>
+            <span class="rowend">
+              <span class="v muted" id="hyBrief">东体育馆 · 乒乓球</span>
+              <svg class="rowico" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg>
+            </span>
+          </button>
+        </div>
+
+      <!-- 没登慧生活时的一句话。登录表在「我的 → 账号管理 → 慧生活账号」。 -->
+      <div class="card wtpad" id="wtNeedLogin" hidden>
+        <!-- 标题和副标题都带 id：这条卡有两种情形 —— 「没登过」和「这次没读到
+             登录状态」（网络/服务端挂了）。后者说成「还没登录」是错的：
+             人明明登过，照着去登一遍又被同样的错挡住。 -->
+        <h2 id="wtNeedTitle">还没登录慧生活</h2>
+        <p class="sub" id="wtNeedSub">接水、余额、积分任务都要先登录。</p>
+        <button class="btn primary block" id="wtGoLogin">去登录</button>
+      </div>
+
+
+      <!-- ---------- 已登录：余额 + 设备列表 ---------- -->
+      <div id="waterOn" hidden>
+        <!-- 0.40.0：**一句话只说了这件事一次**。
+             余额、消费记录、积分、今日任务四块各自有一句「没读到：要用
+             「设备登录」那个账号才能查……」，四句说的是同一个原因，各占
+             22~56px，加起来近百像素 —— 真机上这一页要滑 50px 就差在这里。
+             现在只在这一页顶上留一行，说明「去哪登、登完能看什么」，
+             四张卡里的重复解释撤掉（各自的错误仍会显示，只是不再重复原因）。 -->
+        <p class="tip note wtoff" id="wtOffNote" hidden></p>
+
+        <!-- 登录过期：和校园页那张「门户过期」同一个思路 ——
+             数据照常显示，只标一下它可能不是最新的，别整块藏起来。 -->
+        <div class="card warncard" id="wtExpired" hidden>
+          <!-- 🔴 必须说清是哪个账号过期了。两个账号各管一半，只写「登录过期了」，
+               用户重登了另一个账号回来还是这句 —— 2026-11-08 就是这么转圈的。 -->
+          <h2 id="wtExpiredTitle">登录过期了</h2>
+          <p class="sub" id="wtExpiredSub">隔一段时间会失效，重登一次就行。</p>
+          <button class="btn primary block" id="wtRelogin">重新登录</button>
+        </div>
+
+        <!-- ==================== 卡 1：饮水 ====================
+             0.37.0：余额 / 正在出水 / 刚才那次 / 消费记录，原来各占一张卡
+             （四张卡、四个圆角、四条投影），可它们说的是同一件事：这台饮水机
+             和你这个月的钱。用户 2026-11-01：「这个界面大部分区域都是饮水，
+             但却被划分成了好多好多部分」—— 说的就是这里。
+             合成一张之后，一条竖线都不用，靠留白分组就够读者分清。 -->
+        <div class="card">
+          <!-- 0.32.0：这张卡从「标题 / 大字 / 一条横线 / 三列 / 一行入口」压成
+               「标题 + 大字与三列并排 + 入口」—— 同样的信息，高度少了 90px。
+               并排是**余额在左、三个周期在右**：余额是这一页的主数字，三个周期
+               是它的注脚，注脚不该另起一行占掉半张卡。
+
+          🔴 2026-11-13：这里原来还有一块「饮水余额 + 大字 ¥12.30」（`.wtbal`，
+             74px）。顶上并排的两张小卡里已经写着同一个数了 —— 一屏两处余额，
+             用户会问「以哪个为准」，而这一页本来只剩 36px 余量，装不下两遍。
+             所以余额只画在**小卡**那一处（`#mcWaterV`），这张卡只留
+             「消费记录」入口 + 设备 + 积分。
+             余额没读到时的原因（`#wtBalTip`）留着：它平时是 hidden，占 0px。 -->
+          <!-- 2026-11-01 用户：「用水量没必要显示在首页的」。
+               撤掉的是两块 ——「今日 / 本月 / 本年」三格（各带金额和估算水量）
+               和下面那行「按 ¥0.16 = 500 ml 估算」以及它的设置面板。
+               那一整块在真机 360×712 上占 100 多 px，而这一页要装的东西
+               还有「我的饮水机」「积分」「公告 / 校园服务」。
+               消费明细没删：点「消费记录」还在，「加载更多」也在，
+               要查某一笔花了多少去那里看。
+               ⚠️ 水量本来就是**按比例估的**（账单里没有真实毫升数），
+                  三格加起来的数从来不是账面对得上的那个数 —— 这也是它
+                  更适合待在明细里、而不是摆在首页当结论的原因。 -->
+          <p class="tip note" id="wtBalTip" hidden></p>
+
+          <!-- 正在出水：**本地记的，不是服务端状态**。
+               /ui/app/master 只给设备列表，没有「这台正在出水」这个字段。
+               所以这里是「刚才你启动了 X」的提醒 + 一个停止按钮，文案不装作
+               知道设备真实状态（红线：不把「猜的」说成「读到的」）。
+               0.37.0：从一张卡缩成卡里的一条，红框改成红点 ——
+               它是一条**临时状态**，不是一块内容。 -->
+          <!-- 2026-11-10：这里原来是「正在出水 / 刚才你启动了 X / 停止」那条
+               （`#wtLive`）。用户：「开启饮水机后不要在顶部单独显示退出，
+               直接把接水按钮换成退出就行了」。
+               🔴 说他「退出」其实指的是那颗**停止** —— 现在它就在原来「接水」
+                  那颗的位置上（同一台设备那一行，按钮变红写「停止」），
+                  启动时间和「接完自动结算」写在设备名下面一行小字里。
+                  顶部这条整块删掉了：同一件事在屏幕上只有一个落点。
+               ⚠️ 判据仍然咬「点完能不能停、账单出来会不会自己收」，只是
+                  落点从 `#wtLive` 换成了 `.wtdev-go.stop` —— 见 check_water_ui。 -->
+
+          <!-- 刚停完那一次的结算。原版接水结束会通知「本次消费 + 估算水量」，
+               水量要一个金额↔升数的兑换比例（原版是可配置的，我们不知道真值），
+               所以这里**只报金额**，不编一个「约 2.1 升」出来。
+               🔴 账单可能要几分钟才出：读不到就说「还没出」，绝不显示 ¥0.00。 -->
+          <div class="wtstrip" id="wtLast" hidden>
+            <span class="wtstrip-t">
+              <b>刚才那次</b>
+              <span id="wtLastWhen"></span>
+            </span>
+            <span class="wtlast-v" id="wtLastV">—</span>
+            <p class="tip note" id="wtLastTip" hidden></p>
+          </div>
+
+          <!-- 消费记录。**默认收起**：这一页要回答的是「还有多少钱、今天花了多少」，
+               一条条明细是偶尔才翻一次的。收起时右边那行字顶上「最近一条」，
+               不展开也知道刚扣了多少。
+               0.37.0：从独立一张卡并进这张 —— 明细本来就是「饮水余额」的注脚。
+               ⚠️ 这一行铺满卡宽（margin 0），判据里钉着 billGap == 0。 -->
+          <!-- 0.57.0：钱包充值的入口挂在这一行右端。
+               2026-11-29 它搬进了顶上「饮水余额」那张卡（用户：「放进饮水余额框里」），
+               这一行回到只放「消费记录」——铺满卡宽，判据里钉着 billGap == 0。 -->
+          <div class="wtrow2">
+            <button class="row tap" id="wtBillOpen" aria-expanded="false">
+              <span class="k">消费记录</span>
+              <span class="rowend">
+                <span class="v muted" id="wtBillBrief">—</span>
+                <svg class="rowico cpchev" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg>
+              </span>
+            </button>
+          </div>
+          <div id="wtBillBox" hidden>
+            <div class="wtboxin">
+              <div id="wtBills"></div>
+              <p class="tip note" id="wtBillTip" hidden></p>
+              <button class="btn block" id="wtBillMore" hidden>加载更多</button>
+            </div>
+          </div>
+
+          <!-- 钱包充值（0.57.0，照 WaterWidget /trans/prepay/21 那套）。
+               🔴 只建单、只把 orderInfo 递给支付宝，**不代扣**：金额和
+                  指纹都在支付宝里由用户自己确认。所以按钮写「去支付宝付款」，
+                  不写「充值」—— 后者听起来像按一下就扣了。
+               🔴 默认收起：一屏本来就紧，不充值的人不该先看到一排套餐。 -->
+          <div id="wtRcBox" hidden>
+            <div class="wtboxin">
+              <div class="wtchips" id="wtRcList"></div>
+              <p class="tip note" id="wtRcSum">选一档</p>
+              <div class="wtExBtns">
+                <button class="btn" id="wtRcCheck" hidden>查这张单</button>
+                <button class="btn primary" id="wtRcGo" disabled>去支付宝付款</button>
+              </div>
+              <p class="tip note" id="wtRcMsg" hidden></p>
+            </div>
+          </div>
+        </div>
+
+        <!-- ==================== 卡 2：我的饮水机 ==================== -->
+        <div class="card wtpad">
+          <div class="todohd">
+            <span class="todotitle">我的饮水机</span>
+            <span class="v muted" id="wtDevN"></span>
+            <!-- 0.40.0：「添加设备」原来是卡里单独一行（一行 60px，只放两颗
+                 图标 + 四个字的标签）。这一页在真机 360×712 上要滑，而卡头
+                 右边本来空着 —— 标签和两颗图标一起搬到这儿，省下 47px。
+                 保留「添加」两个字：只剩两颗图标的话，没人知道那是什么意思。 -->
+            <span class="wtadd-hd">
+              <span class="wtadd-lb">添加</span>
+              <button class="wt-ico" id="wtDevType" aria-label="手动输入编号添加">
+                <!-- 小键盘：3×3 的按键点 + 一条空格键。
+                     为什么不用「输入框 + 光标」：在 20px 的显示尺寸下，
+                     一个框加一根竖线更像「两栏表格」，没人会读成「打字」。
+                     键盘是唯一不会被误认的「手动输入」符号。 -->
+                <svg viewBox="0 0 24 24" aria-hidden="true">
+                  <rect x="2.6" y="5.4" width="18.8" height="13.2" rx="3.2"/>
+                  <g fill="currentColor" stroke="none">
+                    <circle cx="7.4" cy="9.5" r="1"/>
+                    <circle cx="12" cy="9.5" r="1"/>
+                    <circle cx="16.6" cy="9.5" r="1"/>
+                    <circle cx="7.4" cy="12.7" r="1"/>
+                    <circle cx="12" cy="12.7" r="1"/>
+                    <circle cx="16.6" cy="12.7" r="1"/>
+                  </g>
+                  <path d="M8.6 15.8h6.8"/>
+                </svg>
+              </button>
+              <button class="wt-ico" id="wtDevAdd" aria-label="扫码添加饮水机">
+                <svg viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="M4 8.6V6.4A2.4 2.4 0 0 1 6.4 4h2.2"/>
+                  <path d="M15.4 4h2.2A2.4 2.4 0 0 1 20 6.4v2.2"/>
+                  <path d="M20 15.4v2.2a2.4 2.4 0 0 1-2.4 2.4h-2.2"/>
+                  <path d="M8.6 20H6.4A2.4 2.4 0 0 1 4 17.6v-2.2"/>
+                  <path d="M4.2 12h15.6"/>
+                </svg>
+              </button>
+              <!-- 碰一碰（0.52.0 v7）。图案是「手机 + 两道外扩的弧」——
+                   NFC 的通用符号，和扫码那个取景框不会认混。 -->
+              <button class="wt-ico" id="wtDevNfc" aria-label="碰一碰读卡">
+                <svg viewBox="0 0 24 24" aria-hidden="true">
+                  <rect x="4" y="3.4" width="8.6" height="17.2" rx="2.2"/>
+                  <path d="M15.6 8.4a5 5 0 0 1 0 7.2"/>
+                  <path d="M18.4 5.8a9 9 0 0 1 0 12.4"/>
+                  <path d="M6.6 17.6h3.4"/>
+                </svg>
+              </button>
+            </span>
+          </div>
+          <div id="wtDevs"></div>
+          <p class="tip note" id="wtDevTip" hidden></p>
+
+          <!-- 被「在本机隐藏」的设备。一行搞定：不想要的那台还在慧生活798
+               名下，只是我们这边不画了 —— 恢复也是点这一行，不用进二级页面。 -->
+          <button class="row tap" id="wtDevShow" hidden>
+            <span class="k">已隐藏的饮水机</span>
+            <span class="rowend">
+              <span class="v muted" id="wtDevHideN">—</span>
+              <svg class="rowico" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg>
+            </span>
+          </button>
+
+          <!-- 风险告知 + 出去充值（2026-11-27 合并成一行）。
+               原来这是两处：「接水会真的出水扣钱；充值、绑一卡通去慧生活798
+               里做。」一行小字，和这一页底部**另一整张卡**（整行只有
+               「打开慧生活798」六个字 + 手机号 + 箭头）。两句话说的是同一件事
+               —— 去官方 App 充值绑卡 —— 却让人各看一遍。
+               现在一行读完：左边讲风险，右边手机号 + 箭头，整行点开官方 App。
+               🔴 `#wtRisk` 必须留在（判据按它念「扣钱」「慧生活798」）；
+                  `#wtPhoneShown` 也要在（未登录时这里写「未登录」）。
+               ⚠️ 这不是二次确认，别改成弹层 —— 弹层挡住的恰恰是第一次用水
+                  那一下，而它本来就不是关卡（0.38.0 的结论，照旧）。 -->
+          <button class="wtout" id="wtOpenApp">
+            <span class="wtout-t" id="wtRisk">接水会真的出水扣钱；充值、绑一卡通去慧生活798 里做。</span>
+            <span class="rowend">
+              <span class="v muted" id="wtPhoneShown">—</span>
+              <svg class="rowico" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg>
+            </span>
+          </button>
+        </div>
+
+        <!-- 积分。**只读**，签到不在这里 —— 见下面任务卡。
+
+             2026-11-27（0.55.x）极简。用户：「功能界面有点冗杂了，尤其是中间
+             那一块积分任务，尽量做到极简，积分的作用也写明确一些」。
+             原来这一块 165px，四层：`积分` 标题行 → `可用/累计` → 兑换入口整行
+             → 细线 → 任务标题 → 「每天自己跑一遍」整行。可它只说三件事。
+             现在：
+               · **删掉 `积分` 那行标题** —— 「可用 120 累计 300」本身已经说明
+                 这是积分，标题只是把同样的意思再说一遍。
+               · **「兑换成余额」那一整行并进汇率那句**：整句就是一个按钮，
+                 汇率本来就是兑换的注脚。判据仍然是「入口上写清汇率」。
+               · **「每天自己跑一遍」搬进任务明细里**（见下面 #wtTaskBox）——
+                 它和「做完自动换成余额」都是**自动化设置**，摆在一起才对。
+               · 多一句「1000 分 = ¥1，兑成余额可直接抵水费」和右边的
+                 「可兑 ¥0.10」：原来屏幕上只有冷冰冰两个数字，没人知道
+                 积分能干什么。用户这次点名的就是这一条。 -->
+        <div class="card wtpad" id="wtScoreCard">
+          <div class="wtpair">
+            <div class="wtpair-i">
+              <span class="wtpair-k">积分</span>
+              <!-- 跑积分任务的那段时间里，这里会多一个子元素
+                   `<span class="wtgain">+25</span>`，连起来读是「35+25」：
+                   前面是开跑前读到的，蓝色那截是这一轮新挣的（见 wtPaintScore）。
+                   跑完重读积分、`+N` 就撤掉，屏幕上只剩服务端那个真数。 -->
+              <span class="wtpair-v" id="wtScoreValid">—</span>
+            </div>
+            <div class="wtpair-i">
+              <span class="wtpair-k">累计</span>
+              <span class="wtpair-v" id="wtScoreTotal">—</span>
+            </div>
+            <!-- 这堆分能换多少钱。有它就一眼看懂积分的用处，不用点开兑换面板。
+                 读不到积分时不显示（0 分和没读到是两件事，见 wtPaintScore）。 -->
+            <span class="wtpair-worth" id="wtScoreWorth" hidden></span>
+          </div>
+          <p class="tip note" id="wtScoreTip" hidden></p>
+          <!-- 积分兑换余额（0.27.1，照出水小部件的 WalletActivity）：
+               1000 积分 = ¥1，档位只有 100 / 1000，份数从 1 起。
+               🔴 只传**总积分**、不传份数；拿到账单号还要查 status==3 才算完成。
+               🔴 失败**不自动重试** —— 重试等于再扣一次积分。
+               ⚠️ 默认收起：这一页已经很长，不兑换的人不该先看一堆控件。
+               2026-11-27：从 `.row` 整行改成这颗 `.wtuse` —— 它现在同时是
+               「积分能干什么」的那句话，不再是一行只有四个字的入口。 -->
+          <button class="wtuse" id="wtExOpen" hidden>
+            <span class="t">1000 分 = ¥1，兑成余额可直接抵水费</span>
+            <span class="go">兑换
+              <svg viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg>
+            </span>
+          </button>
+          <!-- 没有钱包 / 积分没读到时 `#wtExOpen` 整颗是 hidden（判据：
+               没有兑换条件时不许给入口），可「积分有什么用」这句话不能跟着
+               一起消失 —— 否则用户只是在**不能**兑换的那天才第一次意识到
+               这东西有用。所以同一句话留一份静态的，两者永远只出现一个。 -->
+          <p class="tip note wtuse-static" id="wtScoreUse" hidden>1000 分 = ¥1，兑成余额可直接抵水费</p>
+          <div id="wtExBox" hidden>
+            <!-- 兑换到哪个钱包。只有一个钱包时它就是一行**标签**（箭头藏掉、
+                 点不动）；多个时才能点开选择器 —— 一颗点了没反应的按钮
+                 比没有按钮更糟。 -->
+            <button class="row tap" id="wtExTo" disabled>
+              <span class="k">兑换到</span>
+              <span class="rowend">
+                <span class="v muted" id="wtExWallet">—</span>
+                <svg class="rowico" id="wtExChev" viewBox="0 0 24 24" hidden>
+                  <path d="M9 6l6 6-6 6"/>
+                </svg>
+              </span>
+            </button>
+            <div class="wtchips" id="wtExUnits">
+              <button type="button" class="wtchip" data-unit="100">100 分</button>
+              <button type="button" class="wtchip" data-unit="1000">1000 分</button>
+            </div>
+            <div class="wtqty">
+              <button type="button" class="wtqty-btn" id="wtExMinus">−</button>
+              <span class="wtqty-v" id="wtExQty">1</span>
+              <button type="button" class="wtqty-btn" id="wtExPlus">+</button>
+            </div>
+            <p class="tip note" id="wtExSum"></p>
+            <!-- 0.44.0：加一颗「全部兑换」—— 用户 2026-11-03：「积分对换余额那里
+                 加个最大额一键兑换的按钮」。它把份数直接顶到上限再提交，
+                 不用一手按 + 号按十几次。仍然走同一个 wtExGo，所以确认和
+                 「结果未知别重复兑换」那套一点没变。 -->
+            <div class="wtExBtns">
+              <button class="btn" id="wtExMax">全部兑换</button>
+              <button class="btn primary" id="wtExGo">兑换</button>
+            </div>
+            <p class="tip note" id="wtExMsg" hidden></p>
+          </div>
+
+          <!-- ================= 今日任务（并进同一张卡）=================
+               0.37.0：积分和任务原来各占一张卡，可它们是同一个循环的两半 ——
+               任务是**挣积分**，兑换是**花积分**。一张卡里从上往下读就是
+               「有多少 → 怎么挣 → 怎么花」，比两张平级的卡顺。
+               下面这条竖线是这一页唯一的分组线：不是装饰，是「换了件事」的记号。 -->
+          <div class="wtsec" id="wtTaskCard">
+          <!-- 今日任务：签到是**列表里的第一行**，不是单独一张卡。
+             🔴 照出水小部件（WaterWidget）做的：它整个 App 只有一张「今日任务」
+                卡 + 一颗「运行今日任务」按钮，签到和积分任务在同一条流水线上跑。
+                0.26.2 ~ 0.27.0 我们把签到单独摆了一张卡、一颗按钮，用户
+                2026-10-31 原话：「直接把签到也合并进任务界面不就行了，为什么还要
+                单独列出来」—— 一件事两个入口，本身就是多余的。
+             🔴 **你点了才跑**：不做后台自动签到、不挂定时器、不在打开 App 时
+                偷偷补签 —— 签到是账号行为，替用户在他不在场时做，出了事他连
+                什么时候发生的都不知道。
+             🔴 签到和任务的**请求体不一样**（签到 `{weekday, adId}` /
+                任务 `{adId, type:101}`），所以在 `wtRunAll` 里按 `kind` 分派，
+                但**共用同一个列表和同一个计数** —— 0.26.2 就是列表和执行各写
+                一遍，结果卡片写「共 3 个」、确认框写「2 个」（红线 59）。
+             🔴 每次提交之间**至少 30 秒**（原版 TokenTaskRateLimiter 同款）。
+             🔴 跑完要**重新读积分**来核验：服务端回「成功」不等于到账。 -->
+          <!-- 0.33.0：**列表默认收起**，跟「消费记录」同一套做法。
+               这一页要塞进一屏，三条任务行就要 120px；而点「一键完成」
+               根本不需要先看列表（确认框会把要做的事列出来）。
+               标题行整条可点，点开就是明细。
+               🔴 「一键完成」留在标题行上，不跟着收 —— 收起只是别看明细，
+                  不是让操作多一步。用户原话：「接个水还得按这么多按钮」。 -->
+          <div class="todohd">
+            <button class="taskopen" id="wtTaskOpen" aria-expanded="false">
+              <span class="todotitle">积分任务</span>
+              <span class="v muted" id="wtTaskCount"></span>
+              <svg class="rowico cpchev" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg>
+            </button>
+            <button class="todobtn solid" id="wtRunAll" hidden>一键完成</button>
+          </div>
+          <!-- 0.49.0：跑的时候只显示这一块，列表整个收起。
+               用户 2026-11-07：「点一键完成的时候别显示全部任务了，
+               点一下直接显示正在进行任务，可以加个进度条」。
+               🔴 它是**同一份进度**的另一个面孔：数字来自 WT.runDone /
+                  WT.runTotal，和标题行右边那个「3/8 次」是同一个来源，
+                  不是各算一遍（那种迟早会出现「进度条走到头、数字还在 2/8」）。
+               🔴 2026-11-18：**搬到折叠区外面**。用户原话「把进度条在折叠状态下
+                  也显示」—— 它在 `#wtTaskBox` 里时，一收起明细，进度条和「停下」
+                  一起消失，跑着的人既看不到进度也停不下来。
+                  同理 `#wtRunPace`（「等 3 秒」的倒计时）也在这儿。 -->
+          <div class="wtrun" id="wtRunNow" hidden>
+            <div class="wtrun-hd">
+              <span class="wtrun-name" id="wtRunNowName">正在进行</span>
+              <span class="wtrun-cnt" id="wtRunNowCnt">0/0</span>
+            </div>
+            <div class="wtrun-bar"><i class="wtrun-fill" id="wtRunNowFill"></i></div>
+            <p class="wtrun-sub" id="wtRunNowSub"></p>
+          </div>
+          <button class="btn block" id="wtRunStop" hidden>停下</button>
+          <p class="tip note" id="wtRunPace" hidden></p>
+          <!-- 这张提示说的是「任务列表没读到 / 只读到一半」，收起来也必须看得见 -->
+          <p class="tip note" id="wtMissionTip" hidden></p>
+          <!-- 0.50.0 v5：后台自动的入口（同一个弹层，里面还有学习通那一头）。
+               2026-11-27 搬进 `#wtTaskBox`：它和下面「做完自动换成余额」是同一类
+               东西 —— **自动化设置**，不是今天要做的任务。摆在折叠区外面时，
+               这一行 44px 单独占着一屏的位置，而它每天只需要被看一眼。
+               留在标题行外面的只有「一键完成」和进度条（收起不是让操作多一步）。 -->
+          <div id="wtTaskBox" hidden>
+            <div id="wtMissions"></div>
+            <button class="autorow" id="wtAuto">
+              <span class="t">每天自己跑一遍</span>
+              <span class="v" id="wtAutoV">关着</span>
+              <svg class="go" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg>
+            </button>
+            <!-- 0.44.0：做完自动换成余额（默认**开**，见 app.js 里
+                 wtAutoExchange 上面那段：翻回默认开是 2026-11-27 定的，
+                 不想自动换的人点一下永久关掉）。
+                 放在列表下面，而不是塞进「积分」那张卡：这件事属于「跑完任务
+                 之后做什么」，和任务在同一个视野里才说得通。
+                 🔴 它是一个开关，不是一个按钮 —— 关掉之后一键完成就只做任务。 -->
+            <div class="row wtautoex">
+              <span class="k">做完自动换成余额</span>
+              <!-- 🔴 初始 aria-checked 必须是 true，和默认值一致（2026-11-27
+                   翻回默认开后改的）。重画时会由 wtPaintAutoEx 按 CFG 再写一次，
+                   但**首帧**是这个值 —— 写着 false 的话，开着的用户会先看见
+                   开关暗一下，点一下才「变亮」。
+                   亲手关过的人，首帧这一亮也会在 wtPaintAutoEx 跑完前闪一帧，
+                   那一条路本来就短，不值得为它反着写。 -->
+              <button class="switch" id="wtAutoEx" role="switch"
+                      aria-checked="true" aria-label="做完自动换成余额"></button>
+            </div>
+          </div>
+          </div>
+        </div>
+
+        <!-- 「打开慧生活798」不再是独立一张卡（2026-11-27）：它并进了
+             「我的饮水机」卡底部那一行（`#wtOpenApp` 的 id 跟着搬过去了，
+             手机号 `#wtPhoneShown` 也在那儿）。一整张卡只说六个字，
+             而这一页最缺的就是那一行的高度。
+             「退出登录」2026-11-01 也早挪走了（0.39.1）：账号管理里
+             「设备登录 / 积分登录」各自已经有一个「退出」，这里再放一行红字
+             就是第二个删除口。 -->
+      </div>
+
+      <!-- ============ 三个「去别处」的入口（2026-11-27）============
+           0.32.0 起这里是**一张卡里的三行**（校园公告 / 校园服务 / 学校应用），
+           142px 只说三个名字 —— 全页最板正的一块，三行长得一模一样，
+           读起来像一张表格。用户这次的原话是「功能界面有点冗杂了……
+           尽量做到极简」，这一块正是「冗杂」两个字最贴的地方。
+
+           现在是一行三颗方格（图标 + 名字），58px。三个入口本来就是**同一层级**
+           （都是「离开这一页」），排成一行才读得成「并列的三件事」。
+
+           🔴 三个 id 一个都不能少：`#ntEnter` / `#cpMoreToggle` / `#schEnter`
+              是判据和导航唯一的落点；`check_campus_hero` 还按文档顺序断言
+              「公告在校园服务之前」，所以顺序也别动。
+           🔴 副标题（校级·教务·团委·后勤 / 一卡通·办事入口 / 请假·第二课堂·签到）
+              撤了：105px 宽的格子里塞不下，而且那三句主要在说「里面有什么」
+              —— 点进去一眼就看到的事，不必提前背下来。
+           🔴 「学校应用」为什么不挪进校园服务页：那一页零余量
+              （内容 594 / 可用 594），加九格要滑 400px。 -->
+      <div class="cpchips">
+        <button type="button" class="cpchip" id="ntEnter">
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M4 10.4v3.2a1.7 1.7 0 0 0 1.7 1.7h1.5l3.5 3.3V5.4L7.2 8.7H5.7A1.7 1.7 0 0 0 4 10.4z"/>
+            <path d="M15.2 9.4a4 4 0 0 1 0 5.2"/>
+            <path d="M17.8 6.9a7.6 7.6 0 0 1 0 10.2"/>
+          </svg>
+          <span>校园公告</span>
+        </button>
+        <button type="button" class="cpchip" id="cpMoreToggle">
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <rect x="3.6" y="3.6" width="7" height="7" rx="2.2"/>
+            <rect x="13.4" y="3.6" width="7" height="7" rx="2.2"/>
+            <rect x="3.6" y="13.4" width="7" height="7" rx="2.2"/>
+            <rect x="13.4" y="13.4" width="7" height="7" rx="2.2"/>
+          </svg>
+          <span>校园服务</span>
+        </button>
+        <button type="button" class="cpchip" id="schEnter">
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <rect x="3.4" y="4.2" width="17.2" height="15.6" rx="3.4"/>
+            <path d="M8 9.2h8M8 12.6h5.4"/>
+          </svg>
+          <span>学校应用</span>
+        </button>
+        <!-- 洗衣房（2026-11-29）：笑联的洗衣机状态看板。
+             🔴 为什么排在这一行：它是**我们自己的界面**，但点进去也是
+                「离开功能页」，和上面三颗同一性质；而功能页主体（接水 + 积分）
+                已经没有余量再塞一张卡（见上面 0.55.x 那几段）。
+             数据全是笑联的接口（见 app.js 里 XL 那一段），要账号密码才能读。 -->
+        <button type="button" class="cpchip" id="wsEnter">
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <rect x="3.6" y="3.4" width="16.8" height="17.2" rx="3.6"/>
+            <circle cx="12" cy="13.2" r="4.6"/>
+            <path d="M7.4 7.2h2.2"/>
+            <path d="M13.6 7.2h3"/>
+          </svg>
+          <span>洗衣房</span>
+        </button>
+      </div>
+
+    </div>
+  </section>
+
+  <!-- ================= 取快递（二级页，0.55.0）=================
+       数据从哪来：**通知栏**。驿站把码发在短信/微信推送里（用户 2026-11-27 确认），
+       原生那边的 `DingListener` 顺手把它抄下来存本地（`ParcelCapture`）。
+       不登录任何账号、不调任何电商接口 —— 淘宝的菜鸟接口对近邻宝的包裹
+       一律返回空，逆向了也是空的（这轮试过，见记忆）。
+
+       这一页只有三块：
+         ① 待取（码大、格口号单独一列 —— 找柜子靠的是 S21 不是码）
+         ② 出库要用的身份码（深链打开官方 App，不走网页）
+         ③ 手动贴一条（通知没收到时的兜底） -->
+  <!-- ==================== 场地预约（0.57.0）====================
+       照「郑航体育」那套系统的真实规则画的，不是照它的页面抄的：
+
+       🔴 格子的三种状态（实测，别按字段名猜）：
+          · 在 `get_yyy_list` 里          → 已预约（红）
+          · 在 `get_kyy_list` 且 ygq=1    → 已过期（灰）
+          · 在 `get_kyy_list` 且 ygq≠1    → 可预约（绿）
+          不在 `get_kyy_list` 里的时段/场地，系统根本没放出来 → 不画格子。
+          页面上那个「待预约」是**没放号那天**的说法（`hid_yy_status=0`），
+          接口层没有这个状态，所以这里不复制它。
+
+       🔴 为什么只画接口返回过的时段：系统一天只放一部分钟点（今天 9~11、15~21），
+          固定画 07~23 那十六行的话，一半是恒灰的空行 —— 「哪儿能约」反而看不出来。
+
+       🔴 横向一定会滚：乒乓球 18 片场，360 宽塞不下。时段列 `sticky` 钉在左边，
+          否则滚到右边就不知道自己在看几点。 -->
+  <section class="page" id="page-venue" hidden>
+    <header class="pagehead">
+      <button class="ghost-btn back" id="hvBack" aria-label="返回功能">
+        <svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg>
+      </button>
+      <h1>场地预约</h1>
+    </header>
+    <div class="scroll">
+      <div class="chips" id="hvSites"></div>
+      <div class="chips" id="hvItems"></div>
+      <div class="chips" id="hvDays"></div>
+
+      <p class="tip note" id="hvNote">每天早上 6 点放当天的号。</p>
+      <p class="hyalert" id="hvAlert" hidden></p>
+
+      <div class="card hygridwrap">
+        <div class="hygridscroll" id="hvScroll">
+          <table class="hygrid" id="hvGrid"></table>
+        </div>
+        <p class="hyempty" id="hvEmpty" hidden></p>
+      </div>
+
+      <div class="hylegend" id="hvLegend">
+        <span><i class="free"></i>可约</span>
+        <span><i class="taken"></i>已约</span>
+        <span><i class="gone"></i>不可约</span>
+      </div>
+
+      <!-- 选中之后才出现。下单这一步走**场馆系统自己的表单页**：
+           验证码是张 60×25 的 GIF、又严格绑 ASP.NET 会话，自己重画一遍
+           既慢又容易错；那边页面本来就把校验、提示、结果页都做完了。
+           我们只负责把「用户选的那一格」和一张 openid cookie 递过去。 -->
+      <div class="card wtpad hyfoot" id="hvFoot" hidden>
+        <p class="hyfoot-t" id="hvPick">—</p>
+        <p class="hyfoot-s" id="hvFootS">点下面去填预约信息。验证码和提交都在场馆系统自己的页面上完成，填完那边会给结果。</p>
+
+        <!-- 绑定身份。只在「这台手机还没绑」时出现，绑完这一块自己收起来。
+             🔴 为什么要在 App 里做这一步：场馆系统认的是**微信签发的 openid**，
+                原生端造不出来（没有 AppSecret、普通 WebView 过不了微信 OAuth）。
+                随机编一个能把页面打开，但下单接口会拿它查微信用户表，
+                查不到回 state=7 —— 用户填完姓名手机号、过了验证码才被告知失败。
+                所以：要么绑真的，要么别让用户白填。 -->
+        <!-- 四步照饮水「碰一碰」那套编号圆点（.sh-steps）：当前要动的那一步
+             圆点染蓝。顺序是「电脑上开微信 → 点开链接 → 读身份 → 回来粘贴」，
+             🔴 第 2 步那条链接**只能是可复制的纯文本**，不能做成 <a>：
+                手机上点它会落到微信授权页，那边只认微信内置浏览器，点了就是报错。
+                必须让用户复制到电脑微信里打开，那才有正确的 UA 和 referer。
+             🔴 最后那句「没有电脑」是**真话**，不能删：微信内置浏览器打开场馆系统
+                本来就能约，这条路对没电脑的同学是唯一入口。 -->
+        <div class="hvbind" id="hvBind" hidden>
+          <p class="hvbind-t">绑定你的体育身份</p>
+          <p class="hvbind-s">场馆系统只认微信签发的身份，得在电脑上取一次。四步：</p>
+          <ol class="hvsteps">
+            <li class="now">在<b>电脑上</b>打开微信 —— 手机上读不出来，身份存在电脑微信里。</li>
+            <li>复制下面这条链接，发给「文件传输助手」，在电脑微信里点开它，
+                等页面自己出来。这一步是让场馆系统记住你。
+              <div class="hvlink" id="hvOidLink">—</div>
+              <button class="btn block" id="hvOidCopy">复制这条链接</button>
+            </li>
+            <li>电脑上打开「校园网自动登录」→ 左边「体育身份」→ 点「读取身份」，
+                把那串 28 位复制下来。</li>
+            <li>回到这里，粘进下面的框，点「保存身份」。</li>
+          </ol>
+          <input class="hvbind-in" id="hvOidIn" type="text" autocomplete="off"
+                 autocapitalize="off" autocorrect="off" spellcheck="false"
+                 maxlength="40" placeholder="粘贴 28 位身份（o 开头）">
+          <button class="btn primary block" id="hvOidSave">保存身份</button>
+          <p class="hvbind-tip" id="hvOidTip" hidden></p>
+          <p class="hvbind-alt">没有电脑：直接在手机微信里打开场馆系统预约，一样能约上。</p>
+        </div>
+
+        <button class="btn primary block" id="hvBook">去预约这一格</button>
+        <button class="btn block" id="hvCopy">复制场次文字</button>
+      </div>
+    </div>
+  </section>
+
+  <section class="page" id="page-parcel" hidden>
+    <header class="pagehead">
+      <button class="ghost-btn back" id="pcBack" aria-label="返回功能">
+        <svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg>
+      </button>
+      <h1>取快递</h1>
+    </header>
+    <div class="scroll">
+      <!-- 没开通知使用权时，这一页什么都收不到 —— 得先说清楚，
+           不然用户会以为功能坏了（而其实只是少点了一个开关）。 -->
+      <div class="card pcperm" id="pcPerm" hidden>
+        <p class="pcperm-t">还差一步：打开通知使用权</p>
+        <p class="pcperm-s">开了之后，驿站发来的短信和微信推送里的取件码会自动收进来。不开就收不到，但手动贴一条也能用。</p>
+        <button class="btn primary block" id="pcPermGo">去开启</button>
+      </div>
+
+      <div id="pcTodo"></div>
+      <div id="pcDone"></div>
+
+      <!-- 出库用身份码。**只有两个按钮，别再加「取件」那两个**：
+           取件码在上面那份列表里已经有了，跳官方 App 看列表是多余的；
+           而且菜鸟的「取件」深链在现行版本上没注册，跳过去是一片空白
+           （2026-11-27 用户实测：「菜鸟取件却是内置网页」）。
+           这里只留真正需要官方出马的东西 —— 动态身份码。 -->
+      <div class="card pcjump">
+        <p class="pcjump-t">出库用的身份码</p>
+        <p class="pcjump-s">在驿站自助机上刷它出库。动态码十分钟一刷，所以每次现开官方 App 那一页。</p>
+        <div class="pcgrid">
+          <button class="pcbtn" data-entry="pdd_code">拼多多身份码</button>
+          <button class="pcbtn" data-entry="cn_code">菜鸟身份码</button>
+        </div>
+        <p class="pcjump-note">拼多多买的点左边，淘宝/天猫的点右边。</p>
+      </div>
+
+      <div class="card pcadd">
+        <button class="row tap" id="pcAddToggle">
+          <span class="k">手动贴一条取件通知</span>
+          <span class="rowend">
+            <svg class="rowico" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg>
+          </span>
+        </button>
+        <div id="pcAddBox" hidden>
+          <textarea id="pcAddText" rows="3" placeholder="把短信原文贴进来，例如：&#10;【近邻宝】凭「2336-1369」到航院25号宿舍南侧4号柜S21取件。"></textarea>
+          <div class="pcaddrow">
+            <span class="pcaddmsg" id="pcAddMsg"></span>
+            <button class="btn primary" id="pcAddGo">收下</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ================= 洗衣房（二级页，2026-11-29）=================
+       数据从哪来：笑联（`xiaolianhb.com`）的**小程序那套接口**，账号密码登录。
+       整条链路是抓包摸出来的 —— 用户 2026-11-29 在电脑微信里打开笑联小程序，
+       我们从代理里抄下了 `appwx-api.xiaolianhb.com` 的洗衣页请求，见记忆第八十二节。
+       🔴 只读：这里**不下单、不付款、不扣钱**。选模式和付款仍然在小程序里，
+          我们只回答「哪台机器现在空着」这一件事。
+       🔴 笑联不是学校的、也不是我们做的，出问题找它客服（和慧生活798 一样）。
+
+       为什么单独一页而不是一张卡：这一屏是「楼栋 × 楼层 × 每台机器」三层，
+       一屏放不下也不该挤进功能页。 -->
+  <section class="page" id="page-wash" hidden>
+    <header class="pagehead">
+      <button class="ghost-btn back" id="wsBack" aria-label="返回功能">
+        <svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg>
+      </button>
+      <h1>洗衣房</h1>
+      <button class="ghost-btn" id="wsRefresh" aria-label="刷新">
+        <svg viewBox="0 0 24 24"><path d="M20 11a8 8 0 1 0-2.3 5.7"/><path d="M20 5v6h-6"/></svg>
+      </button>
+    </header>
+
+    <div class="scroll">
+      <!-- 没登录时只有这一张卡。手机号留着（和慧生活一样，退出不抹），
+           密码空着 —— 密码只在「登录」这一下被用一次，存进 Keystore 那格 `xl.pwd`。 -->
+      <div id="wsLogin" hidden>
+        <div class="card wtpad">
+          <h2>登录笑联</h2>
+          <p class="sub">洗衣机是笑联的，要用笑联账号才看得到哪台空着。</p>
+          <p class="sub small">账号只加密存在这台手机里，不会上传到我们这边。</p>
+        </div>
+        <div class="card wtpad">
+          <label class="field">
+            <span>手机号</span>
+            <input id="wsPhone" type="tel" inputmode="numeric" autocomplete="tel"
+                   maxlength="11" placeholder="笑联注册的手机号">
+          </label>
+          <label class="field">
+            <span>密码</span>
+            <input id="wsPwd" type="password" autocomplete="current-password"
+                   placeholder="笑联 App 的登录密码">
+          </label>
+          <button class="btn primary block" id="wsGo">登录</button>
+          <!-- 🔴 说明用 .note（灰、左对齐），出错才加 .bad —— 见慧生活那段同样的注释。 -->
+          <p class="tip note" id="wsMsg" hidden></p>
+        </div>
+        <p class="acc-note fine">笑联不是学校的，有问题找它客服。</p>
+      </div>
+
+      <!-- 登录之后：楼栋一排 → 每层一行（空闲 x/y）→ 点开看每台机器。 -->
+      <div id="wsBoard" hidden>
+        <!-- 我的订单（2026-11-29）：放在楼栋之上。进这一页第一件想知道的是
+             「我衣服洗到哪了」，第二件才是「现在哪台空着」。没有订单时整块
+             hidden，不占高度 —— 空着的时候它不该占掉一屏。 -->
+        <div id="wsOrders" hidden></div>
+        <div class="wschips" id="wsBlds"></div>
+        <p class="tip note" id="wsMeta"></p>
+        <div id="wsFloors"></div>
+        <!-- 某一台机器的模式与价格**不在这里**：它长在被点的那一层里
+             （见 app.js 的 wsDevHtml）。做成页面底部一张卡的话，
+             6 层点一台、卡长在 6 层下面 —— 用户看不见，等于没反应。 -->
+        <p class="acc-note fine" id="wsFoot">数据来自笑联，只能看状态；选模式和付款在微信里的小程序里做。</p>
+      </div>
+    </div>
+  </section>
+
+  <!-- ================= 校园服务（二级页）=================
+       从「功能」页那一行进来。为什么单独一页：这一块展开就是半屏（门户、一卡通、
+       19 个办事入口），而「功能」页的主体是接水和积分任务 —— 低频的东西
+       不该把高频的挤出去。用户 2026-11-08：「校园服务做成二级界面也做一下吧」。
+       ⚠️ 底部 tab 仍亮「功能」（SUB_PARENT.services = 'campus'），返回也回那里；
+          它本来就属于那个 tab 的一件事，不是第 6 个 tab。 -->
+  <section class="page" id="page-services" hidden>
+    <header class="pagehead">
+      <button class="ghost-btn back" id="svBack" aria-label="返回功能">
+        <svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg>
+      </button>
+      <h1>校园服务</h1>
+      <button class="ghost-btn" id="svRefresh" aria-label="刷新">
+        <svg viewBox="0 0 24 24"><path d="M20 11a8 8 0 1 0-2.3 5.7"/><path d="M20 5v6h-6"/></svg>
+      </button>
+    </header>
+
+    <div class="scroll">
+      <div id="cpMoreBox" hidden>
+        <div id="cpOff">
+          <div class="card cp-card">
+            <h2>连接智慧门户</h2>
+            <p class="sub">一卡通、请假、第二课堂等 19 个入口都在这里。</p>
+            <p class="sub small">密码和教务系统不一样，要单独连一次。</p>
+            <button class="btn primary block" id="cpConnect">连接门户</button>
+          </div>
+        </div>
+
+        <!-- 已连门户 -->
+        <div id="cpOn" hidden>
+          <!-- 门户过期、但本机还存着上次的数据时出现。
+               🔴 以前这种情况会把整块内容藏起来换成「连接门户」——
+                  用户看到的是「数据没了」，其实只是「门票过期了」。
+                  现在数据照常显示，只在这里标一下它有多旧。 -->
+          <div class="card warncard" id="cpExpired" hidden>
+            <h2>门户登录过期了</h2>
+            <p class="sub" id="cpExpiredTxt">下面是上次拿到的数据，余额可能不是最新的。</p>
+            <button class="btn primary block" id="cpReconnect">重新连接门户</button>
+          </div>
+
+          <div class="card ykt">
+            <div class="ykt-top">
+              <span class="ykt-k">一卡通余额</span>
+              <span class="ykt-t" id="yktTime">—</span>
+            </div>
+            <div class="ykt-bal"><b id="yktBal">—</b><span>元</span></div>
+            <!-- 余额随时会变，所以这行必须说清楚「这个数字是什么时候的」。
+                 有缓存、又没连网刷新过的时候才出现。 -->
+            <p class="sub small ykt-at" id="yktAt" hidden></p>
+            <!-- 余额低的时候常驻一条，**不弹窗**：弹窗会被点掉，而「快没钱了」
+                 这件事需要在你想起来的时候还看得见。充值后自然消失。 -->
+            <p class="lowbal" id="yktLow" hidden></p>
+            <!-- 余额提醒的入口就放在余额卡里（2026-10-22 用户要求）。
+                 以前在「我的 → 设置」，问题是：想调阈值的时候人正看着余额，
+                 却要去另一个页面找。放在这里，阈值和它管的那个数字在同一张卡上。 -->
+            <button class="row tap" id="yktAlert">
+              <span class="k">余额提醒</span>
+              <span class="rowend">
+                <span class="v muted" id="yktAlertV">低于 20 元时提醒</span>
+                <svg class="rowico" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg>
+              </span>
+            </button>
+            <button class="row tap" id="yktMore">
+              <span class="k">消费明细</span>
+              <span class="rowend">
+                <span class="v muted" id="yktCount">—</span>
+                <svg class="rowico" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg>
+              </span>
+            </button>
+            <!-- 明细就地展开，不再弹一层：这里没有别的操作，
+                 弹出去反而多一次「返回」。 -->
+            <div class="ykt-list" id="yktList" hidden></div>
+          </div>
+
+          <div class="card cp-card">
+            <!-- 19 个办事入口一年用不了几次（请假、第二课堂、打印中心…），
+                 默认折起来，只留一行「办事入口 · 19 个」。
+                 用户 2026-10-30：「校园页的绝大部分功能使用频率都极低」——
+                 高频的东西不该被这一屏的低频入口挤到下面去。
+                 ⚠️ 折起来不等于藏起来：`.appitem` 仍在 DOM 里（判据按数量算），
+                    只是 `#cpAppsBox` 带 hidden。 -->
+            <button class="row tap" id="cpAppsToggle" aria-expanded="false">
+              <span class="k">办事入口</span>
+              <span class="rowend">
+                <span class="v muted" id="cpAppsN">—</span>
+                <svg class="rowico cpchev" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg>
+              </span>
+            </button>
+            <div id="cpAppsBox" hidden>
+              <!-- 这两句话**必须不一样**，因为两条路真的不一样（见 app.js 的 openApp）：
+                   APK 0.6.0 起在 App 内开 WebView，门户的 cookie 一起带过去，
+                   CAS 认得出人 ⇒ 不用再登；
+                   网页版只能新开标签页，那是另一个 cookie 罐子 ⇒ 第一次要再登。
+                   以前这里统一写「在 App 里打开、不用再输密码」，是假的，改掉。
+                   ⚠️ 以后再改这句，记得两边一起改 —— applyEnvTexts 只搬 data-app。 -->
+              <p class="sub small"
+                 data-app="点击直接进入，无需重新登录。">浏览器打开，第一次要再登一次。</p>
+              <div class="applist" id="cpApps"></div>
+            </div>
+          </div>
+          <!-- 0.39.1：「重新登录门户 / 断开门户」这两行删掉了。
+               用户原话：「删除东西的功能你做的实在是显眼过头了……还容易让用户误触」。
+               断开是一学期也用不上一次的动作，却占着两张整行，还挨着常用入口。
+               现在一个系统只有一个断开处 ——「我的 → 账号管理」，那一页本来就写着
+               「只回答两件事：连没连上、怎么连/怎么断」。过期重连也走那儿。 -->
+        </div>
+
+        <p class="cpnote" id="cpNote">
+          只读取，不会代替你提交任何申请。
+        </p>
+      </div>
+
+      <!-- ============ 学校的其他事（2026-11-16）============
+           清点了一遍学校散在各处的线上服务：教务、成绩、一卡通、饮水、学习通
+           这些已经有自己的一屏。剩下的分成两半：
+
+           · 缴费 —— 财务处的「校园统一支付平台」（学费、住宿费、空调电费都在
+             里面，`cwcfw.zua.edu.cn`，公网 http 可达）。这一格**有数据**：
+             它有一套对外接口，`mobile/cwcfw.py` 与 native.js 的 `CwApi`
+             各实现一份，查得到欠费合计、明细、房间电费余额。
+           · 图书馆官网 `lib.zua.edu.cn` —— 能直接开，登录还是网页自己来。
+           · 只能在公众号里的两个 —— 报修要扫动态码、座位要在馆内签到，
+             所以点开是**步骤**，不是数据。
+           以前它们连「在哪办」都没地方看 —— 用户只能翻聊天记录找公众号。
+
+           🔴 不许假装成功能：报修和座位那两格，弹层里不许出现任何金额。
+              缴费那格能写数，是因为数**真读到了**（2026-11-16 起）。
+              读不到时写「直接打开」，不写 0 —— 「没读到」和「不欠」是两件事。
+           🔴 不放进 `#cpMoreBox`：那个块要连门户才出现，而这四件事
+              和门户登录没有关系 —— 没连门户的人也交学费、也要报修。
+           🔴 缴费平台是 **http**（跟教务一样，学校没开 443）。WebView 能开，
+              但别指望 https —— 地址写死 `http://`。 -->
+      <div class="card cp-card" id="dirCard">
+        <h2>学校的其他事</h2>
+        <!-- 🔴 别写成「这几件事都只在公众号里，应用内打不开」——
+             缴费和借阅这两格是能直接开的，那句话会和它们当场打架
+             （2026-11-16 第一版就是这么写的，发出去之前发现）。 -->
+        <p class="sub">欠费能查到；报修和座位在公众号。</p>
+        <!-- 2026-11-16：四行竖排撑爆了这一屏（`check_one_screen` 量到
+             626 / 594，要滑 32px），改成 2×2 的格子 —— 省 40px，
+             而且四件事一眼全看见，比四行更好扫。 -->
+        <div class="dirgrid">
+          <!-- 第一格的小字是**唯一**放欠费金额的地方（`cwPaintCell` 写它）。
+               🔴 标题写「缴费」不写「电费和学费」：这个小字只有学费和住宿费，
+                  写成「电费和学费 · 欠 800」，用户会以为电费也欠 800。
+                  电费在弹层里单独一行，按房间查。 -->
+          <button type="button" class="dircell" id="dirPay">
+            <b>缴费</b><span>直接打开</span>
+          </button>
+          <button type="button" class="dircell" id="dirFix">
+            <b>宿舍报修</b><span>后勤</span>
+          </button>
+          <button type="button" class="dircell" id="dirSeat">
+            <b>图书馆座位</b><span>预约</span>
+          </button>
+          <button type="button" class="dircell" id="dirLib">
+            <b>图书馆借阅</b><span>直接打开</span>
+          </button>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ================= 学校应用（二级页，2026-11-19）=================
+       从「校园服务」那一行进来。为什么单独一页：九格要 400px，
+       摊在校园服务页上那一页就得滑 326px（那一页的判据是「一屏装下」）。
+       ⚠️ 底部 tab 仍亮「功能」（SUB_PARENT.school = 'services'），
+          返回回「校园服务」，不是回顶。 -->
+  <section class="page" id="page-school" hidden>
+    <header class="pagehead">
+      <button class="ghost-btn back" id="schBack" aria-label="返回校园服务">
+        <svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg>
+      </button>
+      <h1>学校应用</h1>
+    </header>
+
+    <div class="scroll">
+      <!-- 一句交代边界，放在卡**外面**当副标题（2026-11-19 第三版）：
+           原来它写在卡里，卡就被顶下去一行，九个格子挤在下半屏 ——
+           而它本来就不是「这块卡的内容」，是这一页的说明。 -->
+      <p class="schlead">和学校系统同步，点开就能看。</p>
+      <!-- 分组和卡片都由 `schRender()` 按 `SCH_APPS` 的 `g` 字段画（见 app.js）：
+           一组一张卡，标题在卡上面。名字、地址、图标都在清单那一处，
+           改一个不用翻两个文件。 -->
+      <div id="schGrid"></div>
+      <!-- 一句交代边界。2026-11-19 第二版：大部分入口已经是**我们自己的界面**
+           （直接调学校接口），只有要拍照/定位/盖章的还走学校页面。 -->
+      <p class="cpnote">要拍照、定位、盖章的，才去学校自己的页面。</p>
+    </div>
+  </section>
+
+  <!-- 学校应用的**列表页**（2026-11-19 第二版）：
+       用户原话「能不能直接集成进来而不是打开那个网页，就像教务系统一样」。
+       所以这里不再开 WebView —— 数据由 native.js 直接调学校接口取回来，
+       这一页只负责画。八个入口共用这一页，标题和内容按 `SCH_LIVE` 换。 -->
+  <section class="page" id="page-schlist" hidden>
+    <header class="pagehead">
+      <button class="ghost-btn back" id="schlBack" aria-label="返回学校应用">
+        <svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg>
+      </button>
+      <h1 id="schlTitle">学校应用</h1>
+    </header>
+    <div class="scroll">
+      <!-- 说明放在**列表上面**：第二课堂一屏 20 条、底下还有「接着看」，
+           放在最下面等于没人看得到（第一次实拍就是这样）。 -->
+      <p class="cpnote" id="schlNote"></p>
+      <div id="schlBody"></div>
+    </div>
+  </section>
+
+  <!-- ================= 请假（二级页，2026-11-19 第三版）=================
+       用户原话：「你把那个请销假的功能也兼容进来吧」。
+
+       这一页是**请销假的主场**，不再是「九格 → 通用列表」：
+         · 状态筛选（全部 / 审核中 / 已通过 / 未通过）—— 学校那是下拉，
+           这里摆成四个胶囊，一眼看到有几种状态；
+         · 记录是我们自己的界面（真数据，直接调学校接口）；
+         · 能销假的那几条，行里带一颗「申请销假」—— 学校那套规则
+           （QJZT / XJZT / QJSJSFYG / QJGL_SFKYTQXJ）写在 `lvCanXj` 里；
+         · 学校说要先满足条件（`bfhtj` 有话说）时，顶上一句话照抄它的原话。
+
+       🔴 「发起请假」还是去学校的表单页：那张表由学校的**流程引擎**按人
+          现生成（请假类型/去向/三级地址/交通工具/起止时间/附件，还要取
+          定位算「在不在校」），字段和审批流都在服务端配 —— 客户端复刻一遍
+          等于每学期跟学校改一次。记录、进度、能不能销假这些归我们。 -->
+  <section class="page" id="page-leave" hidden>
+    <header class="pagehead">
+      <button class="ghost-btn back" id="lvBack" aria-label="返回学校应用">
+        <svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg>
+      </button>
+      <h1>请假</h1>
+    </header>
+    <div class="scroll">
+      <!-- 学校那边「不符合条件」的原话。没有就不占位置（`hidden`）。 -->
+      <div class="lvwarn" id="lvWarn" hidden></div>
+      <div class="lvchips" id="lvChips"></div>
+      <div id="lvBody"></div>
+      <div class="card lvfoot" id="lvFoot">
+        <p class="lvhint">填表要定位和拍照，所以在学校表单里办。登录已经带过去了。</p>
+        <div class="schconn">
+          <button type="button" class="btn primary block" id="lvNew">发起请假</button>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="page" id="page-me" hidden>
+    <!-- 数据台入口（0.49.0 v4，只有测试版才有）：
+         为什么不放在下面当一行 —— 「我的」一屏已经装不下了。
+         真机 360×712 上量出来是内容 631 / 可用 599，差 32px；
+         再插一行 44px 的行要滑出去 76px，而这一页从 2026-10-22 起
+         就一直是「挤到只剩十几 px」的状态（用户当时原话：「我的 界面
+         不要拉这么长」）。标题这一行右边本来空着，挂一个小按钮零成本。
+         `hidden` 由 renderMe 按 STATS_ON 控制：正式版连这个按钮都不该出现。 -->
+    <header class="pagehead">
+      <h1>我的</h1>
+      <!-- 后台自动的入口（0.50.0 v9）。
+           用户 2026-11-09：「后台启动这些放到我的界面吧」——它原来挂在
+           学习通页头部那行里，那是「学习通的事」，可它同时管着积分任务。
+           放在「我的」才说得通：它是这台手机上的一个设置，不是某个页面的按钮。
+           仍然不占一行：这一页一屏只剩十几 px（见上面那段），标题行右边本来
+           空着，挂一颗 32px 的小按钮零成本（和数据台那颗同款）。 -->
+      <!-- 2026-11-15：这一行右边改成一组按钮。加了「说明」之后如果还平铺在
+           header 里，`justify-content: space-between` 会把中间那颗甩到正中
+           —— 三颗按钮变成「左 / 中 / 右」。包一层让它们整组靠右。
+           这一页一屏仍然只剩十几 px，所以入口只能挂在标题行（不占行高）。 -->
+      <div class="meacts">
+      <button class="helpbtn" id="meHelp" aria-label="使用说明">
+        <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M9.7 9.3a2.4 2.4 0 1 1 3.3 2.2c-.7.3-1 .8-1 1.6v.4"/><path d="M12 17v.1"/></svg>
+        <span>说明</span>
+      </button>
+      <button class="ghost-btn autobtn" id="meAuto" aria-label="后台运行">
+        <svg viewBox="0 0 24 24"><path d="M12 7v5l3 2"/><circle cx="12" cy="12" r="8.5"/></svg>
+        <span id="meAutoV">后台·关</span>
+      </button>
+      <!-- 外观（2026-11-22）。用户：「加个夜间模式，有人反馈晚上打开很刺眼」。
+           其实 app.css 里那套深色规则 2026-10 就写好了 —— 问题是它只认
+           `prefers-color-scheme`，而原生 AppTheme 的 parent 是固定浅色的
+           Theme.Material.Light（res/values/styles.xml），WebView 永远报 light，
+           于是那套规则一天都没生效过。
+           这颗按钮把选择写进 `html[data-theme]`，绕开系统信号。
+           2026-11-30：点开变成一个面板（`openUiSheet`），明暗仍是三档，
+           下面多了「界面风格：默认 / 沉浸光感 / 液态玻璃」——
+           三套塞不进一次点击的循环，而且还要能回退到默认。
+           不占行高：这一页一屏只剩十几 px，入口只能挂在标题行右边，
+           和「说明」「后台」同一排。 -->
+      <button class="ghost-btn themebtn" id="meTheme" aria-label="外观">
+        <svg viewBox="0 0 24 24" id="meThemeIc"><circle cx="12" cy="12" r="8.2"/><path d="M12 3.8a8.2 8.2 0 0 1 0 16.4z" fill="currentColor" stroke="none"/></svg>
+        <span id="meThemeV">外观·跟随</span>
+      </button>
+      <!-- @stats -->
+      <!-- 数据台只在测试版存在，是给自己看的内部入口，所以**保持纯图标**
+           （2026-11-28 其余三颗加了文字之后）：它要有字就得多 39px，
+           360 屏上整排会顶出留白区。inline 的宽高是为了压掉上面
+           `.meacts > .ghost-btn` 的 `width:auto`。 -->
+      <button class="ghost-btn statsbtn" id="statsBtn" hidden aria-label="数据台"
+              style="width:32px;padding:0;gap:0">
+        <svg viewBox="0 0 24 24"><path d="M5 20V11"/><path d="M12 20V4"/><path d="M19 20v-6"/></svg>
+        <span hidden>数据台</span>
+      </button>
+      <!-- /@stats -->
+      </div>
+    </header>
+
+    <div class="scroll">
+      <!-- ---------------- 身份卡（2026-11-15 重排） ----------------
+           原来「账号管理」和「头像卡」是两张独立的卡，中间隔着 10px 和一整圈
+           卡片阴影 —— 两张说的却是同一件事（这个账号是谁、连了几个系统）。
+           用户 2026-11-15：「我的界面中间那几个感觉也太重复了」。
+           ⇒ 合成一张：上面是头像（已绑教务才有），下面是「账号管理」。
+             未绑定时上面那行不出现，这张卡就只剩账号管理，和以前一样。
+
+           🔴 账号管理**不受教务绑定影响**：里面既有三个学校系统，
+              也有慧生活账号（接水/积分）。没绑教务的人也要能进去。
+           🔴 头像块的显隐由 renderMe 按 `bound` 控制（`#rowProfile` 自己带 hidden），
+              不再靠 `#meBound` 包着 —— 它现在在 meBound 外面。 -->
+      <div class="card" id="meIdCard">
+        <!-- 头像 + 个人信息（点了进弹层）。
+             🔴 `#rowProfile` / `#meProfileHint` 这两个 id 必须留着 ——
+                判据按它们找「这一行在不在、能不能点、右边是不是学号」。 -->
+        <div class="profilecard tap" id="rowProfile" role="button" tabindex="0" hidden>
+          <div class="avatar" id="meAvatar">王</div>
+          <div class="pinfo">
+            <span class="prow">
+              <b id="meName">—</b>
+              <span class="pid"><span id="meProfileHint">—</span></span>
+            </span>
+            <span class="pmeta" id="meMeta">—</span>
+          </div>
+          <svg class="rowico" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg>
+        </div>
+        <button class="row tap" id="rowAccounts">
+          <span class="k">账号管理</span>
+          <span class="rowend">
+            <span class="v muted" id="meAccounts">—</span>
+            <svg class="rowico" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg>
+            </span>
+          </button>
+        </div>
+
+      <div id="meBound" hidden>
+        <!-- 有数据但本机没存住密码时才出现。
+             以前这种情况会显示成「还没绑定账号」，可数据明明就在眼前 ——
+             用户根本不知道该去哪儿重输，只能干瞪眼。 -->
+        <div class="card warncard" id="reauthCard" hidden>
+          <h2 id="reauthHead">需要重新输入密码</h2>
+          <p class="sub" id="reauthSub">课表成绩还在本机，但密码没能存下来，每次打开都要再输一次。</p>
+          <label class="field">
+            <span>密码</span>
+            <span class="pwdbox">
+              <input id="inPass2" type="password" autocomplete="current-password" placeholder="教务系统密码">
+              <button type="button" class="pweye" data-for="inPass2"
+                      aria-label="显示密码" aria-pressed="false">
+                <svg class="eye-on"><use href="#i-eye"/></svg>
+                <svg class="eye-off"><use href="#i-eye-off"/></svg>
+              </button>
+            </span>
+          </label>
+          <button type="button" class="pwdlost" data-pwdhelp="jw">忘记密码？去教务系统重置</button>
+          <button class="btn primary block" id="btnReauth">保存并同步</button>
+          <p class="tip" id="reauthTip"></p>
+        </div>
+
+        <!-- 「该办的事」2026-11-07 下线（0.48.1）：用户原话「该办的事不要显示了，
+             大部分都没什么用」。选课 / 评教 / 免听 / 免修一年开那么几次，
+             平时翻上来就是四个「没事」，白占「我的」一屏里最值钱的位置。
+             🔴 卡片删了，但 `loadTodo()` 里那次 `/api/todo` 请求**不能删** ——
+                它顺手把作业截止时间存下来（dueCacheSave），作业提醒靠它。
+                只是不再往界面上画任何东西了。判据 check_todo 锁着这件事。 -->
+
+        <!-- 个人信息原来在这里铺了 11 行（学号 / 学院 / 专业 / 方向 / 班级 /
+             校区 / 性别 / 年级 / 学历 / 学籍状态 / 在校时间），把「我的」拉得很长，
+             而真正每天要看的其实只有上面那张头像卡。
+             2026-10-22 用户原话：「我的 界面不要拉这么长，你在前面展示的一大堆
+             个人信息其实只需要一个 个人信息 栏就够了，点进个人信息栏查看自己的详细信息」。
+             ⇒ 收成一行，点开是弹层（app.js 的 openProfileSheet）。
+             0.33.0 再进一步：这一行并进上面的头像卡，整张卡点了就开弹层。
+             ⚠️ 这些 id（meSid/meDept/…）已经不在页面上，改成由弹层按需生成 ——
+                别在 renderMe 里再去找它们，找到的是 null。 -->
+
+        <div class="card">
+          <button class="row tap" id="btnSync">
+            <span class="k">同步教务处数据</span>
+            <!-- 整行都能点，但光看「刚刚同步」四个灰字看不出来能点，
+                 所以右边补一个刷新图标当暗示 -->
+            <span class="rowend">
+              <span class="v muted" id="meSyncTime">—</span>
+              <svg class="rowico" viewBox="0 0 24 24"><path d="M20 11a8 8 0 1 0-2.3 5.7"/><path d="M20 5v6h-6"/></svg>
+            </span>
+          </button>
+          <button class="row tap" id="rowSemester">
+            <span class="k">学期设置</span>
+            <span class="rowend">
+              <span class="v muted" id="meSemester">—</span>
+              <svg class="rowico" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg>
+            </span>
+          </button>
+          <!-- 校历和空教室原来**只能**从课表页顶部进：校历靠点「第 1 周」那行字，
+               空教室靠一扇门的图标 —— 两条都是「不点不知道，点了才知道」。
+               课表页那边已经补了文字和 ▾，这里再给一条纯文字的路径：
+               有人就是习惯从设置里找东西，不该逼他去猜图标。
+               🔴 0.35.0 起只留「校历」这一条：「找空教室」在课表页顶部已经有
+                  一个带字的按钮，两处都能进、两处都要维护，用户还得猜
+                  「这两个是不是同一个东西」。空教室是「第 N 周周几哪节空」，
+                  跟课表是同一件事的两面，入口就留在课表那边。
+                  校历留下，是因为它按学期算、跟「学期设置」挨着看更顺。 -->
+          <button class="row tap" id="rowCalendar">
+            <span class="k">校历</span>
+            <span class="rowend">
+              <span class="v muted">看这学期怎么排</span>
+              <svg class="rowico" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg>
+            </span>
+          </button>
+          <!-- 「作业进日历」（0.52.3 v6）：从「学习」页列表底下搬走。
+               用户 2026-11-14：「加上日历功能也放到其他地方吧，很少能用得上」。
+               🔴 第一版落在这一排（当第 4 行），真机 360×712 上「我的」当场
+                  超 32px（check_one_screen 量的 631 / 599）—— 这一页一行余量
+                  都没有了。所以不占行，退成校历页底部的一行小字：
+                  两件事本来就是一件事（都是「日期」，一个看、一个导出），
+                  而它一年点不了两次，藏在二级页正合适。 -->
+          <!-- 余额提醒原来放在这里，2026-10-22 用户要求搬进「校园」页的
+               一卡通余额卡里 —— 提醒是针对那个余额的，离得近才有用。 -->
+        </div>
+
+        <!-- ---------------- 第二张：课表在这台手机上怎么显示 ----------------
+             2026-11-15：上面那张（同步 / 学期 / 校历）说的是「学校那边的数据」，
+             这张说的是「这台手机怎么显示它」。原来六行挤在同一张卡里，
+             用户看不出哪几行是一件事 —— 原话「中间那几个感觉也太重复了」。
+             拆开之后每张三行，行数一样、高度只多一个卡间距
+             （身份卡合并省下的 54px 够付）。 -->
+        <div class="card">
+          <!-- 0.47.8：行名从「上课时间」改成「上课时间和提醒」。
+               提醒的入口没有单独占一行 —— 2026-11-01 起这一页就只剩十几 px 余量
+               （见 check_one_screen 量的 534 / 544），再插一行必挤破一屏。
+               提醒的提前量本来就是相对作息算的，跟在作息后面语义也顺。 -->
+          <button class="row tap" id="btnTimes">
+            <span class="k">上课时间和提醒</span>
+            <span class="v muted" id="meTimes">默认作息，可修改</span>
+          </button>
+          <!-- 0.48.1：用户 2026-11-07「小组件功能在哪，我没找到」。
+               找不到是必然的 —— 小组件**不在 App 里加**，得回桌面长按空白处。
+               App 里原来连一句说明都没有，等于做完了没人知道。
+               这一行只负责讲清楚怎么加，不做任何开关。 -->
+          <button class="row tap" id="btnWidget">
+            <span class="k">桌面小组件</span>
+            <span class="rowend">
+              <!-- 0.49.0：副标题加上「今日任务」——小组件现在也显示任务做到哪了，
+                   只写「今天几节课」会让人以为它还是原来那张只有课表的卡片。 -->
+              <span class="v muted">课表 + 积分任务</span>
+              <svg class="rowico" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg>
+            </span>
+          </button>
+          <!-- 0.46.0：用户 2026-11-06「加上能隐藏单节课程的功能，再加上能自己
+               添加课程的功能」。
+               这两件事合成**一行**，不再各占一行：
+               ① 「我的」这一页 2026-11-01 就只剩十几 px 余量，再插两行必挤破一屏；
+               ② 它们本来就是同一件事的两面 —— 都在改「课表上该出现什么」，
+                  一个往上加、一个往下减，分成两个入口反而要用户猜「隐藏的去哪儿了」。
+               行名从「已隐藏的课程」改成「课程调整」：里面既有隐藏也有新增，
+               还叫「已隐藏」就把加课那半边藏住了。
+               🔴 这一行**始终显示**（以前只有藏过东西才出现）—— 它是「加课」唯一
+                  的常驻入口，跟着隐藏条数一起消失的话，没人能找到加课在哪。 -->
+          <button class="row tap" id="btnHidden">
+            <span class="k">课程调整</span>
+            <span class="rowend">
+              <span class="v muted" id="meHidden">加课 / 隐藏</span>
+              <svg class="rowico" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg>
+            </span>
+          </button>
+          <!-- 2026-11-01：「今天是第 8 周（共 24 周）。周次不对就去「学期设置」
+               改开学日期。」原来是单独一条提示，占 50px。它说的就是上面那一行，
+               于是并进「学期设置」的副标题里（见 app.js 的 renderSemester），
+               整条删掉 —— 真机 360×712 上「我的」页正好差这 50px。 -->
+        </div>
+
+        <!-- 学习通那一行 2026-10-22 删掉了：用户原话「跟现有的其他功能重复了」。
+             它本来就是「学习」页学习通段的一个快捷方式，点过去还得再滚一次。
+             账号相关的事挪进「账号管理」，那里只管连没连上，不重复作业列表。 -->
+
+        <!-- 「解除绑定」2026-11-01 挪走（0.39.1）：用户原话「删除东西的功能你做的
+             实在是显眼过头了，用户用删除功能的频率极低，不应该让它占据这么大空间，
+             这么多地方，还容易让用户误触」。它原来是一整行红字，就压在「学期设置」
+             和「校历」这些天天用的入口下面。
+             现在只在「我的 → 账号管理 → 教务系统 → 解绑」那一处，一行小字。 -->
+        <!-- 「清除本机缓存」0.41.0 并进最下面那张「关于」卡，做一行灰字。
+             两件事：① 它自己要占一张卡（56px）+ 一个卡间距，而「我的」这一页
+             只剩十几 px 余量，加「关于本项目」必然挤破；② 它一年也用不上一次，
+             独立成卡就是给删除功能最大的一块地（用户 2026-11-01 的原话：
+             「删除东西的功能你做的实在是显眼过头了」）。 -->
+      </div>
+
+      <!-- 未绑定 -->
+      <div id="meUnbound" hidden>
+        <div class="card quickbox" hidden>
+          <h2 data-web="这台电脑已经绑过了" data-app="这台手机已经绑过了">这台电脑已经绑过了</h2>
+          <p class="sub"><span data-web="电脑上存着" data-app="本机存着">电脑上存着</span> <b class="qwho"></b> 的账号，不用再输一次密码。</p>
+          <button class="btn primary block" id="btnQuick">直接同步</button>
+        </div>
+        <div class="card bindcard">
+          <h2>绑定教务处账号</h2>
+          <p class="sub">用教务系统的学号和密码，不是校园网那套。</p>
+          <label class="field">
+            <span>学号</span>
+            <input id="inUser" type="text" inputmode="numeric" autocomplete="username" placeholder="例如 2023123456">
+          </label>
+          <label class="field">
+            <span>密码</span>
+            <span class="pwdbox">
+              <input id="inPass" type="password" autocomplete="current-password" placeholder="教务系统密码">
+              <button type="button" class="pweye" data-for="inPass"
+                      aria-label="显示密码" aria-pressed="false">
+                <svg class="eye-on"><use href="#i-eye"/></svg>
+                <svg class="eye-off"><use href="#i-eye-off"/></svg>
+              </button>
+            </span>
+          </label>
+          <button type="button" class="pwdlost" data-pwdhelp="jw">忘记密码？去教务系统重置</button>
+          <p class="sub small pwdhint">重置要邮箱。教务系统里没绑过邮箱，就找教务处。</p>
+          <button class="btn primary block" id="btnBind">绑定并同步</button>
+          <!-- 网页登录兜底（0.54.0 v34）：**只在自动登录失败之后**出现。
+               走这条路的原因不是密码错（密码错在网页里同样登不上），而是学校
+               那条接口走不通：要验证码 / 被风控拦了 / 接口改版。网页一直通。
+               它是一颗次要动作，所以退成一行字 —— 一张卡只许一颗主按钮。 -->
+          <button type="button" class="linkbtn bindweb" id="btnBindWeb" hidden>改成在网页里登录</button>
+          <p class="tip" id="bindTip"></p>
+          <!-- 以前这里有个「记住账号密码」勾选框，默认勾上但可以取消。
+               取消之后就出现「明明登录成功了，刷新却说没绑定」——
+               数据在、密码没存，用户完全看不出区别。
+               现在改成登录成功一律加密保存（Windows DPAPI / Android Keystore），
+               凭据真的失效时才要求重新输入。 -->
+          <p class="sub small">学号密码加密存本机，下次自动同步。</p>
+        </div>
+      </div>
+
+      <div class="card about">
+        <!-- 2026-11-10：「问题反馈」和「清除本机缓存」并排。
+             为什么不新起一行 —— 「我的」这一页一屏只剩十几 px（见上面那段），
+             再插一行 40px 就必然挤破。两颗并排，高度一分不多。
+             🔴 顺序是「问题反馈」在前：它是用户遇到事时要找的，
+                清缓存一年点不了两次（用户 2026-11-01 原话：
+                「删除东西的功能你做的实在是显眼过头了」）。 -->
+        <!-- 2026-11-10 晚（第二版）：用户说「问题反馈入口放在了清理本机缓存
+             旁边了，太不显眼了」。
+             🔴 并排就是「两颗一样重」，而清缓存本来就该是最轻的 ——
+                所以不是把它做粗一点，是**让它单独占一行**。
+             高度没加：把下面「关于本项目」从整行收成半颗（和清缓存并排），
+                省下的 44px 正好给这一行。整张卡反而比第一版矮 12px。 -->
+        <button class="row tap" id="btnFeedback">
+          <span class="k">问题反馈</span>
+          <span class="rowend">
+            <svg class="rowico" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg>
+          </span>
+        </button>
+        <!-- 郑航百科原来在这里（0.20.0 及以前）。2026-10-28 用户原话：
+             「还有 zuawiki，你把它换个位置吧，我的界面太隐蔽了」
+             ⇒ 搬到「校园」页第一张卡。搬的理由不是随便挪：
+               百科讲的是宿舍/食堂/转专业/校医院这些**校园生活**的事，
+               跟「校园」这一页是同一件事；而且「我的」这一页要滚到底才看得到它。
+             ⚠️ 搬走后这里只剩「检查更新」，别再往回塞 —— 判据 [1] 钉着位置。 -->
+        <!-- 版本号不写死在这里：app.js 的 APP_VERSION 是唯一来源，
+             build_apk.py 和 version.json 都从那儿读。 -->
+        <button class="row tap" id="btnUpdate">
+          <span class="k">检查更新</span>
+          <span class="rowend">
+            <span class="v muted" id="meVersion">—</span>
+            <svg class="rowico" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg>
+          </span>
+        </button>
+        <!-- 0.41.0：用户 2026-11-02「我的 加上 关于本项目 的这一栏，里面写上
+             本项目参考的项目及对应链接，再加上我的联系方式」。
+             这一行只做入口，内容在弹层（app.js 的 openAboutSheet）——
+             三条参考项目 + 许可 + 源码 + 联系，放不进行内，也不该放。 -->
+        <!-- 2026-11-10 晚：「关于本项目」从整行收成半颗（和清缓存并排）——
+             省下的 44px 给了「问题反馈」。右边那行灰字（网站 · 源码 ·
+             联系方式）就没了，它本来只是提示「点进去有什么」，而弹层第一屏
+             就是那些东西。`aboutSummary()` 找不到 `.v` 会自己 return（有判空）。 -->
+        <!-- 2026-11-10 晚（第三版）：用户原话「别把清理本机缓存和反馈放到一块了，
+             清理本机缓存平常很少用，你放深一些，反馈明显一些，放在关于本项目的上面」。
+             ⇒ 「清除本机缓存」搬进「关于本项目」弹层最底下（见 app.js 的 aboutHtml）。
+             这一排现在只剩一颗，就不再左右分列，居中当这一屏的页脚用。 -->
+        <!-- 2026-11-15：「权限」和「关于本项目」并排。
+             用户要「在我的界面加一个能看航院通需要的权限是否都打开的界面」。
+             🔴 为什么不新起一行：这一页一屏只剩十几 px（见上），
+                整行 44px 会把「关于本项目」顶出屏幕。
+                这一排本来就是「低频入口」，半颗按钮的位置正好。
+             🔴 它只在**装成 App 的这台手机**上出现（网页版没有系统权限这回事），
+                由 app.js 的 renderPermEntry() 控制 hidden。 -->
+        <div class="aboutrow">
+          <button class="aboutmini" id="rowPerm" hidden>权限</button>
+          <button class="aboutmini" id="rowAbout">关于本项目</button>
+        </div>
+        <!-- 0.39.1：原来这两句是「数据来自学校教务系统，只做读取，不会提交任何
+             申请、选课或修改。账号密码只存在你电脑本地的服务里，不经过任何第三方
+             服务器。」—— 第一句在说数据来源和保证，用户看不出跟自己有什么关系；
+             第二句是架构说明（「服务」对他来说是什么？）。压成一句：只读 + 密码在哪。
+             0.41.0：这一句搬进「关于本项目」弹层的最下面 —— 「我的」页要腾地方，
+             而它本来就是这个项目的自我说明，跟参考项目、联系方式是同一件事。 -->
+        <!-- 清除本机缓存原来在这里（灰字、无箭头、和「关于本项目」并排）。
+             2026-11-10 晚第三版搬走了：用户要它「放深一些」，
+             现在在「关于本项目」弹层最底下（app.js 的 aboutHtml）。
+             这一页从此没有任何删除类按钮 —— 这是有意为之。 -->
+        <!-- 数据台这一行**没有**放在这里（0.49.0 v4 定稿）：
+             它挂到了上面 pagehead 的右上角（那颗「数据台」小胶囊）——「我的」
+             一屏放不下多一行。2026-11-13 之后整个控制台只在测试版里：
+             正式版的包里没有那颗按钮、没有那一页、也没有 stats.js。 -->
+
+      </div>
+    </div>
+  </section>
+
+  <!-- ================= 问题反馈（「我的」→ 问题反馈）=================
+       2026-11-10 用户要求：「加上日志功能，能够自动记录日志，用户遇见 bug 或者
+       问题时可以有问题描述，还能默认附上日志发到咱们的服务器…日志在用户端
+       脱敏后存储在本地，发过来的时候只发脱敏的」。
+
+       🔴 这一页发出去的是**用户点过预览的那一份**：日志里账号、密码、手机号、
+          邮箱、本机地址后两段都已经换成 #（见 app.js 的 fbScrub）。
+       🔴 日志只存在这台手机上，程序不会自己把它传出去 —— 只有在这里点「发送」
+          才发。自动上报那条线（reportProblem）传的是一句话，不是日志。 -->
+  <!-- ==================== 自定义（2026-12-03）====================
+       用户原话：「我想让 APP 做成自由度极高的 APP，让尽可能多的地方可以让用户客制化」。
+       这一页只做两件事：换配色、排版块。**内容层（每张卡显示什么字段）还没做** ——
+       那是下一层，得先有一套「卡自己声明有哪些字段」的机制，不是加几个开关就行。
+
+       🔴 入口挂在「我的 → 外观」面板里，不在页头再长一颗按钮：
+          「我的」页头那一排已经四颗（说明 / 后台 / 外观 / 数据台），
+          360 屏上再加一颗就顶出留白区（`.meacts` 那段注释里量过）。
+          而「外观」本来就是这个东西的上位概念，点进去多一栏最顺。 -->
+  <section class="page" id="page-custom" hidden>
+    <header class="pagehead">
+      <button class="ghost-btn back" id="cuBack" aria-label="返回我的">
+        <svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg>
+      </button>
+      <h1>外观</h1>
+    </header>
+
+    <!-- 2026-12-03 第二批：一页拆成四块。
+         原来一页塞了配色、版块、分享、CSS 四件事，滚到底是常态；再往里加
+         字号、底栏、课表就彻底找不到东西了。现在按「想改什么」分：
+           颜色 = 长什么样    布局 = 有什么、在哪
+           显示 = 字多大、松紧  高级 = 写 CSS、整份配置
+         🔴 分段条放在滚动区**外面**：滚到中间想换一块时，分段跟着滚走
+            就得先滚回顶部 —— 这一页正是「选项多到要来回切」的地方。
+         🔴 用 button 不用 radio：这里是「换一块看」，不是一个提交值，
+            radio 会把键盘的左右键也吃掉，和下面的滑杆抢焦点。 -->
+    <div class="cu-seg" role="tablist" id="cuSeg">
+      <button type="button" role="tab" data-cu="color" class="on" aria-selected="true">颜色</button>
+      <button type="button" role="tab" data-cu="layout" aria-selected="false">布局</button>
+      <button type="button" role="tab" data-cu="show" aria-selected="false">显示</button>
+      <button type="button" role="tab" data-cu="adv" aria-selected="false">高级</button>
+    </div>
+
+    <div class="scroll" id="cuScroll">
+      <p class="schlead">改完立刻生效，只影响这台手机。</p>
+
+      <!-- ==================== 颜色 ==================== -->
+      <div class="cu-pane" data-pane="color">
+        <h2 class="cu-h">配色</h2>
+        <div class="cu-skins" id="cuSkins"></div>
+        <div class="card cu-pad" id="cuEdit"></div>
+
+        <h2 class="cu-h">我的主题</h2>
+        <div class="card cu-pad" id="cuThemes"></div>
+
+        <h2 class="cu-h">分享给别人</h2>
+        <div class="card cu-pad" id="cuShare"></div>
+      </div>
+
+      <!-- ==================== 布局 ==================== -->
+      <div class="cu-pane" data-pane="layout" hidden>
+        <h2 class="cu-h">底栏</h2>
+        <div class="card cu-pad">
+          <div class="cu-list" id="cuListTabs"></div>
+          <p class="tip note">「我的」不能关 —— 设置和反馈都在那一页，关了就再也进不来。</p>
+        </div>
+
+        <h2 class="cu-h">打开 App 停在哪一页</h2>
+        <div class="card cu-pad"><div class="cu-chips" id="cuHome"></div></div>
+
+        <h2 class="cu-h">功能页的版块</h2>
+        <div class="card cu-pad"><div class="cu-list" id="cuListCampus"></div></div>
+
+        <h2 class="cu-h">学校应用</h2>
+        <div class="card cu-pad"><div class="cu-list" id="cuListSchool"></div></div>
+      </div>
+
+      <!-- ==================== 显示 ==================== -->
+      <div class="cu-pane" data-pane="show" hidden>
+        <h2 class="cu-h">字号</h2>
+        <div class="card cu-pad" id="cuFs"></div>
+
+        <h2 class="cu-h">松紧</h2>
+        <div class="card cu-pad" id="cuDense"></div>
+
+        <h2 class="cu-h">课表</h2>
+        <div class="card cu-pad" id="cuWeek"></div>
+      </div>
+
+      <!-- ==================== 高级 ==================== -->
+      <div class="cu-pane" data-pane="adv" hidden>
+        <h2 class="cu-h">自己写 CSS</h2>
+        <!-- 🔴 这一块**不参与重画**（结构写在 HTML 里，事件只绑一次）：
+             用户正打字的时候点一下色板，重画 innerHTML 就把他的稿子抹了。
+             以前它外面套 <details> 收起来，是因为它和一整页选项挤在一起；
+             现在自己独占一块，就不用再藏了。 -->
+        <div class="card cu-pad cu-adv" id="cuAdv">
+          <p class="tip note">这里写的样式会盖在 App 自带样式上面。
+            为了不让界面被搞坏，里面不能有 url()、@import 和 position:fixed。</p>
+          <textarea class="cu-css" id="cuCss" rows="7" spellcheck="false"
+                    autocapitalize="off" autocomplete="off"
+                    placeholder="/* 比如：让卡片阴影重一点 */&#10;.card { box-shadow: 0 8px 24px rgba(0,0,0,.12); }"></textarea>
+          <div class="cu-cssbar">
+            <span class="cu-cssn" id="cuCssN">0 / 8000</span>
+            <button type="button" class="btn ghost" id="cuCssClear">清空</button>
+            <button type="button" class="btn primary" id="cuCssApply">应用</button>
+          </div>
+          <p class="tip note">样式把界面弄坏了（按钮点不到、页面一片空白）？
+            在<b>任意页面长按顶部标题两秒</b>，这里的内容会被清掉。</p>
+        </div>
+
+        <h2 class="cu-h">整份配置</h2>
+        <div class="card cu-pad" id="cuAll"></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="page" id="page-feedback" hidden>
+    <header class="pagehead">
+      <button class="ghost-btn back" id="fbBack" aria-label="返回我的">
+        <svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg>
+      </button>
+      <h1>问题反馈</h1>
+    </header>
+
+    <div class="scroll">
+      <div class="card">
+        <h2 class="fb-h2">遇到什么问题了？</h2>
+        <p class="sub">写一句是哪一步出的问题就行，别写账号密码。</p>
+        <textarea class="fb-text" id="fbText" rows="5" maxlength="800"
+                  placeholder="比如：连着 Wi-Fi，一直说没检测到校园网"></textarea>
+
+        <label class="fb-check">
+          <input type="checkbox" id="fbLog" checked>
+          <!-- 文案从「（账号、密码、手机号已换成 #）」压到这一句：
+               原来那串在 360dp 上正好折行，第二行只剩一个「#）」——
+               看着像排版坏了。缩短之后一行放得下，说的还是同一件事。
+               🔴 措辞从「换成 #」改成「已打码」：给用户看的是结果，
+                  不是我们内部拿什么字符替换的。 -->
+          <span>附带运行日志（账号、密码已打码）</span>
+        </label>
+
+        <button class="btn primary block" id="fbSend">发送</button>
+        <button class="btn block fb-prevbtn" id="fbPreview">看看要发什么</button>
+        <!-- 运行日志摊在这一页（2026-12-04）。以前只有点「看看要发什么」才看得见，
+             而那时候用户已经在怀疑「是不是我写错了」；摊开让他先看，
+             报障时也能直接念给我们听。默认收起，不占一屏。 -->
+        <details class="fb-logbox">
+          <summary>看看这台手机上记了什么</summary>
+          <pre class="fb-logview" id="fbLogView">还没有记录</pre>
+        </details>
+        <p class="tip note" id="fbTip"></p>
+        <!-- 预览就摊在页面上，不另开弹层：用户点「看看要发什么」之后，
+             要能**一边看一边改**上面那段描述。 -->
+        <pre class="fb-prev" id="fbPrev" hidden></pre>
+      </div>
+
+      <p class="fb-note">日志只存在这台手机上。什么时候发、发不发，都由你决定。</p>
+    </div>
+  </section>
+
+  <!-- ================= 权限自检（「我的」→ 权限）=================
+       2026-11-15 用户：「在我的界面加一个能看航院通需要的权限是否都打开的
+       界面，方便查看」。
+
+       🔴 这一页只**读**状态、只**跳**设置，不替用户改任何东西 ——
+          没有公开 API 能打开自启动或关掉省电限制，绕过去的做法不能上架。
+       🔴 读不到的项写「看不出来」，不写「没开」：这两句话意思相反。
+       🔴 它和「后台自动」的弹层不是一回事：那边管「跑不跑」，
+          这边管「系统让不让跑」。两个都要看才知道为什么没提醒。
+  -->
+  <section class="page" id="page-perm" hidden>
+    <header class="pagehead">
+      <button class="ghost-btn back" id="permBack" aria-label="返回我的">
+        <svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg>
+      </button>
+      <h1>权限</h1>
+    </header>
+    <div class="scroll">
+      <div class="card" id="permBody"><p class="tip">正在看…</p></div>
+      <p class="tip note" id="permFoot">这些开关都在手机设置里，本页只负责告诉你在哪儿、开没开。</p>
+    </div>
+  </section>
+
+  <!-- @stats -->
+  <!-- ================= 数据台（只有测试版有这一页）=================
+       用户 2026-11-07：「能不能在测试版给我加个数据台，让我能够直接看网站的数据，
+       还有咱们 APP 的日活这种」。
+
+       🔴 数字来自 Worker 的 /stats：Cloudflare 自己的访问统计 + 「检查更新」的
+          请求数（≈ 还在用的设备）。**不是**匿名上报的内容 —— 上报那条线
+          （收得到、读不出）一个字节都没动。
+       🔴 这一页要联网，网络不通就直说「没取到」，绝不拿上一次的数字冒充现在。
+       🔴 口径必须写在页面上（见 #statsNote）：独立 IP 含 App 后台请求、校园网
+          是 NAT、日活是代理指标不是真实人数。数字看着像真的人数是这个页面最大的坑。 -->
+  <section class="page" id="page-stats" hidden>
+    <header class="pagehead">
+      <button class="ghost-btn back" id="statsBack" aria-label="返回我的">
+        <svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg>
+      </button>
+      <h1>数据台</h1>
+      <button class="ghost-btn" id="statsRefresh" aria-label="刷新">
+        <svg viewBox="0 0 24 24"><path d="M20 11a8 8 0 1 0-2.3 5.7"/><path d="M20 5v6h-6"/></svg>
+      </button>
+    </header>
+    <div class="scroll" id="statsBody">
+      <div class="card"><div class="stats-loading">正在取数…</div></div>
+    </div>
+  </section>
+  <!-- /@stats -->
+
+  <!-- ================= 账号管理（「我的」→ 账号管理）=================
+       2026-10-22 用户要求：「把 教务系统，学习通，智慧门户 这些账号统一放在
+       我的 页面，做成 账号管理 界面」。
+       三套系统各有各的账号，互相不通用 —— 这件事以前散在三个地方说
+       （我的 里绑教务、校园 里连门户、学习 里连学习通），
+       用户根本不知道该去哪儿改哪一套。现在集中到一屏。
+       ⚠️ 这里只管「连没连上 / 连 / 断开」，不重复任何业务入口
+          （作业列表在「学习」，余额在「校园」）。 -->
+  <section class="page" id="page-accounts" hidden>
+    <header class="pagehead">
+      <button class="ghost-btn back" id="accBack" aria-label="返回我的">
+        <svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg>
+      </button>
+      <h1>账号管理</h1>
+    </header>
+
+    <div class="scroll">
+      <!-- 0.39.1：原来是「三个系统各有各的账号，密码互不通用。密码都加密存在这台
+           手机里，不会上传。」—— 第一句是给「为什么下面有三个登录」做解释，
+           可下面三行本来就分别写着「教务系统 / 学习通 / 智慧门户」，一眼就看得出
+           是三个。第二句「加密存在…不会上传」在别处已经说过一次。
+           留最短的一句，只回答「我的密码安不安全」。 -->
+      <p class="acc-note">密码只存在这台手机里。</p>
+      <div class="card acc-list" id="accList"></div>
+
+      <!-- ===== 完美校园 / 慧生活（0.52.1 v15 起）=====
+           这两家的行都由 renderAccounts 画在**同一张卡**里（和上面三个学校系统
+           同一种行样式）：完美校园一行，慧生活的「设备」「积分」各一行 ——
+           它们是两个独立账号（用户 2026-11-13：「惠生活的两个登录视为两个账号」），
+           各自登录、各自退出。
+
+           ⚠️ 这里不写死任何行：这一页的硬约束是「一屏装下」，登录表也都是弹层
+              （完美校园见 openWxSheet，慧生活见下面的 #waterOff）。 -->
+      <div id="waterOff" hidden>
+        <div class="card wtpad">
+          <h2 id="wtLoginTitle">登录慧生活798</h2>
+          <p class="sub">饮水机用它，和学校账号不通用。教学楼也一样，只登一次。</p>
+          <p class="sub small" id="wtLoginWhy">短信验证码登录，不用密码。</p>
+        </div>
+
+        <div class="card wtpad">
+          <label class="field">
+            <span>手机号</span>
+            <input id="wtPhone" type="tel" inputmode="numeric" autocomplete="tel"
+                   maxlength="11" placeholder="慧生活798 注册的手机号">
+          </label>
+
+          <label class="field">
+            <span>图形验证码</span>
+            <span class="wtcap">
+              <input id="wtGraph" type="text" inputmode="latin" autocomplete="off"
+                     maxlength="8" placeholder="看图输入">
+              <!-- 点图片换一张：图挂了也能点（见 app.js 的 wtNewCaptcha） -->
+              <img id="wtCapImg" class="wtcap-img" alt="图形验证码，点击更换">
+            </span>
+          </label>
+          <button type="button" class="pwdlost" id="wtCapNew">看不清？换一张</button>
+
+          <label class="field">
+            <span>短信验证码</span>
+            <span class="wtcap">
+              <input id="wtSms" type="text" inputmode="numeric"
+                     autocomplete="one-time-code" maxlength="8" placeholder="手机收到的数字">
+              <button type="button" class="wtcap-send" id="wtSend">发送</button>
+            </span>
+          </label>
+
+          <button class="btn primary block" id="wtLogin">登录</button>
+          <button type="button" class="pwdlost" id="wtLoginCancel">取消</button>
+          <!-- 🔴 说明用 .note（灰、左对齐）；出错才加 .bad。
+               光写 .tip 是红字居中 —— 那是「错误」的样式，不是「提示」。 -->
+          <p class="tip note" id="wtTip" hidden></p>
+        </div>
+      </div>
+
+      <!-- 0.39.1：「这个平台不是学校官方的，也不是我们做的。我们只照着它公开的
+           接口协议做查询和接水，出了问题请在慧生活798 里找客服。」三句压成一句：
+           用户只需要知道「不是学校的，出问题找谁」。 -->
+      <p class="acc-note fine">慧生活798 不是学校的，有问题找它客服。</p>
+    </div>
+  </section>
+
+  <!-- ================= 郑航百科（「我的」→ 郑航百科）=================
+       学长们做的非官方百科（wiki.zua.fan），不是我们写的、也不是学校官方。
+       **只做入口，不复制正文** —— 站上写着「任何复制、转载请注明出处！
+       严禁用于商业用途！」，而且它目前还没开源（「预计近期上线 GitHub」）。
+       ⇒ 这里只有「标题 + 外链」，点了在系统浏览器里打开原站那一页。
+
+       为什么是独立页而不是弹层：11 个条目 + 4 个分组在 .sheet 里放不下 ——
+       实测内容 839px、可用高度 641px（76%），按钮会被滚出屏幕（底边 1009/844）。
+       一页装得下，也不用内部滚动。
+       🔴 条目跳转必须走 openExternal：MainActivity 拦掉一切非 app.local
+          的跳转，`<a href>` 点了毫无反应、也不报错。 -->
+  <section class="page" id="page-wiki" hidden>
+    <header class="pagehead">
+      <!-- 0.27.0：WIKI 是底部 tab 页，不再是从「校园」点进来的子页，所以没有返回键。 -->
+      <h1 id="wikiTitle">郑航攻略</h1>
+      <!-- 搜索（0.58.0 v5）：14 个入口分 5 组，找「转专业」得先扫一遍。
+           🔴 输入框**常态不显示**，点放大镜才顶掉标题占这一行 ——
+              这一页在真机 360×712 上是零余量的，常年多一行 40px 就要滑，
+              而搜索是偶尔用一次的东西（`check_one_screen_real` 会当场红）。 -->
+      <input id="wikiQ" class="wq" type="search" inputmode="search" autocomplete="off"
+             placeholder="搜条目，如 宿舍、转专业" hidden>
+      <button class="phbtn" id="wikiQBtn" aria-label="搜索攻略条目" title="搜索">
+        <svg id="wikiQIcon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="M15.8 15.8L20 20"/></svg>
+      </button>
+    </header>
+
+    <div class="scroll">
+      <!-- 头卡：这站是什么、谁写的，加一个「打开原站首页」。
+           以前这页只有一句灰字 + 13 行链接，看着像一堆没整理的书签 ——
+           用户 2026-10-28 说的「美化一下 zuawiki 的审美 UI」就是指这里。 -->
+      <div class="card wikihero">
+        <!-- 2026-11-01：原来是「图标+站名」一行、「在校学生自己写的，不是学校官方，
+             也不是我们做的」一段、再加一个通栏大按钮，一共 168px。
+             真机 360×712 上 WIKI 页超出 147px，这一张卡就占了 100 ——
+             而它只说清「这是个什么站、从哪进」。
+             压成一行：站名 + 域名 · 非官方，按钮挪到右边。免责那句没删，
+             缩成「学生自建，非官方」跟在域名后面。 -->
+        <div class="wh-top">
+          <span class="wh-badge" aria-hidden="true">
+            <svg viewBox="0 0 24 24"><path d="M12 6.6C10.5 5.3 8.4 4.5 5.5 4.5H4v13.2h1.5c2.9 0 5 .8 6.5 2.1 1.5-1.3 3.6-2.1 6.5-2.1H20V4.5h-1.5c-2.9 0-5 .8-6.5 2.1z"/><path d="M12 6.6v13.2"/></svg>
+          </span>
+          <span class="wh-txt">
+            <b>ZUA Wiki</b>
+            <!-- 🔴 0.52.1：原来写「wiki.zua.fan · 学生自建，非官方」，可用宽度
+                 只有 ~180px，中文按字符断行 ⇒ 屏幕上显示成「学生自建，非官 /
+                 方」。「非官方」这三个字最关键，必须在一行里读完；「学生自建」
+                 挪到下面「关于这个站」那条（它的副标题就写着「在校学生自建」）。 -->
+            <span>wiki.zua.fan · 非官方</span>
+          </span>
+          <button class="btn primary wh-go" id="wikiHome">打开</button>
+        </div>
+      </div>
+
+      <!-- 分组由 app.js 的 renderWikiPage() 画：组名在卡片**外面**
+           （iOS 分组列表的样子），每条一行、右边一个箭头。 -->
+      <div id="wikiList"></div>
+      <!-- 搜索没命中时的空状态。只在真的搜过、且一条都不剩时出现。 -->
+      <p class="wempty" id="wikiEmpty" hidden>没有这一条。改用别的词，或点右上角去原站翻。</p>
+
+      <!-- 2026-11-01 删掉：「点开在浏览器里打开原站，正文和更新都在那边。」
+           按钮写着「打开」，点开跳浏览器是常识，这句话只是占 20px 高。 -->
+    </div>
+  </section>
+
+  <!-- ================= 直饮水（校园 → 直饮水）=================
+       慧生活798（长沙云多啦）是校外的饮水平台，和学校门户、一卡通**不是**
+       一套账号 —— 所以这页单独登录，跟「我的」里那三个学校系统互不影响。
+
+       🔴 现在做的是：查余额 / 列设备 / 接水 / 停止 / 积分 / 账单 /
+          积分任务 / 签到 / 两套账号。
+          0.26.0 这里写过「消费统计和积分任务**故意不做**，要签名盐值」——
+          那个前提是错的（盐在官方 APK 里，2026-10-30 取到了）。
+          但风险是真的：作者自己在 README 里写着「积分冻结、任务提示成功
+          但没到账，原因仍未确认」⇒ 首次进任务页要读并确认风险。
+
+       🔴 界面上的硬规矩：
+          1. `start` 是唯一会真的出水扣钱的调用 ⇒ 必须二次确认；
+             任务/签到有副作用（动账号），同样要确认
+          2. 余额 `null` ≠ `0`（「没读到」和「钱没了」是两件事）
+          3. 出错按 kind 说话（auth 引导重登 / sign 让查手机时间 /
+             limit 说等几分钟 / net 说换网），不许一律「操作失败」
+          4. 批量提交之间至少 30 秒，而且要能停
+
+       🔴 图形验证码是 <img src> 直接指向远端的：WebView 的
+          shouldInterceptRequest 只拦 app.local，图片照常加载；页面是
+          https://app.local，验证码也是 https，没有混合内容问题。
+          **绝不自动识别** —— 和门户那道一样，交给人读。 -->
+
+
+  <!-- ============ 免责声明（首次进直饮水页时弹一次）============
+       文案照 WaterWidget（nocookies111/life-798）的 README 和它的
+       TaskRiskDialog 抄的 —— 这是**作者自己写的风险提示**，不是我们编的。
+       展示给用户有两个作用：① 他确实该知道这些风险；② 说清楚我们和那个
+       项目、和慧生活798 官方都没有关系。
+
+       🔴 只在**第一次**进来时弹（localStorage 记一笔）。每次进都弹等于逼人
+          盲点「我知道了」，那这个提示就白写了。 -->
+  <div class="wtterms" id="wtTerms" hidden>
+    <div class="wtterms-box">
+      <h2 class="wtterms-h">用之前先读一下</h2>
+      <div class="wtterms-body">
+        <p><b>这不是官方功能。</b>本页功能是照 <b>WaterWidget</b>（nocookies111/life-798，MIT 许可）公开的说明自己写的，与它作者无关，也不代表慧生活798 官方。</p>
+
+        <p><b>请只操作你本人有权使用的账户和设备</b>，并遵守平台的服务规则。</p>
+
+        <p class="wtterms-h2">积分风险（原文照抄自那个项目）</p>
+        <p>运行积分任务可能触发官方平台的限制或风控，请在使用前充分了解以下风险：</p>
+        <p>1. 积分损失：账号积分可能被扣除、清零或冻结，已经获得的积分也可能无法继续使用。</p>
+        <p>2. 无法获取积分：任务可能失败、奖励不到账，或长期无法继续获取积分；提示成功不代表实际到账。</p>
+        <p>3. 账号风控：账号可能被限制登录、限制功能或冻结，具体处理以官方平台为准。</p>
+        <p>请谨慎使用重要账号，优先通过官方渠道完成任务；出现异常时立即停止任务，并联系官方核实。</p>
+
+        <p class="wtterms-h2">免责声明（原文照抄）</p>
+        <p>按现状提供，不保证可用、准确或结果，风险自负；法律规定不得免除的责任不在此列。</p>
+
+        <p class="wtterms-h2">另外几条</p>
+        <p>· <b>默认不动你的账号</b>：不打开「后台自动」里的开关，就没有任何定时任务，不开 App 就不会动你的账号。</p>
+        <p>· <b>开了才会在后台做</b>：打开「每天自己做积分任务」之后，手机空下来它才在后台跑一遍，做完当天不再动；想停就把那个开关关掉。</p>
+        <p>· <b>按次数跑</b>：平台让做几次就做几次，每次隔 30 秒，用完就停。</p>
+        <p>· <b>跑完会核对</b>：平台说成功不等于到账，跑完会再读一次积分。</p>
+        <p>· <b>充值和下单不做</b>：涉及钱的操作请去慧生活798 里做。</p>
+        <p>· <b>接水不弹确认</b>：点了就出水扣钱，停止也一样。</p>
+      </div>
+      <button class="btn primary block" id="wtTermsOk">我已阅读，知道了</button>
+    </div>
+  </div>
+
+  <!-- ================= 底部导航 ================= -->
+  <nav class="tabbar">
+    <!-- 2026-11-01 用户：「底部图标也改改，现在的没什么辨识度，
+         学习和 wiki 图标也太过相似了」——
+         之前「学习」和「WIKI」都是**打开的书**，只有 1px 的差别。
+         现在：学习 = 学士帽、WIKI = 打开的书，形状彻底分开。
+         另外整排图形原来只画 19px 的绘制区（25 的盒子减 6 的 padding），
+         在 360 宽的手机上偏小；换 26 的盒子 + 2 的 padding = 22px 绘制，
+         线宽 1.75 → 1.85，选中的 2 → 2.2。 -->
+    <button class="tab active" data-tab="schedule">
+      <svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="16" rx="3.2"/><path d="M3 10h18M8.2 2.9v3.6M15.8 2.9v3.6"/></svg>
+      <span>课表</span>
+    </button>
+    <!-- 这个 tab 原来叫「考试」。2026-10-22 用户说
+         「学习通功能可以跟考试合并，就叫学习」——
+         考试一学期就期末看几次，学习通是天天要看的，名字跟着高频的那个走。 -->
+    <button class="tab" data-tab="exams">
+      <!-- 学士帽。这一格装的是学习通、考试、成绩、学分四件事，
+           都是「在学校读书」；帽子比书本更像「学业」，也不会和 WIKI 撞。 -->
+      <svg viewBox="0 0 24 24"><path d="M12 3.4 2.8 7.9 12 12.4l9.2-4.5z"/><path d="M6.6 10.1v4.2c0 1.7 2.4 3 5.4 3s5.4-1.3 5.4-3v-4.2"/><path d="M21.2 7.9v4.9"/></svg>
+      <span>学习</span>
+    </button>
+    <!-- 中间那格 2026-10-30 由「公告」改成 WIKI（郑航攻略）。
+         理由（用户原话）：「把中心的公告栏改为 WIKI，专门用来放郑航攻略」。
+         公告本身没消失，并进了「功能」页 —— 它是低频内容，不该占一个
+         常驻位置；而攻略对新生是天天要翻的。 -->
+    <button class="tab" data-tab="wiki">
+      <!-- 摊开的书（两页连成的 V 形 + 中间书脊），和 WIKI 页头部卡里那个
+           图标是同一个形状 —— 点进去看到的是同一件东西。 -->
+      <svg viewBox="0 0 24 24"><path d="M12 6.6C10.2 5.2 7.6 4.4 4.6 4.4H3.2v13.4h1.4c3 0 5.6.8 7.4 2.2 1.8-1.4 4.4-2.2 7.4-2.2h1.4V4.4h-1.4c-3 0-5.6.8-7.4 2.2z"/><path d="M12 6.6v13.4"/></svg>
+      <span>WIKI</span>
+    </button>
+    <!-- 「校历」和「空教室」原来各占一个 tab，底部挤到 6 个。
+         2026-10-21 用户提出来「主流 App 底部最多 5 个」，于是把这两项收进课表页：
+         校历点顶部周次、空教室点右上角的门图标。它们本来就是「同一时间维度的另一面」，
+         收进去比留在底部更贴心智。底部固定 5 个，以后不要再加第 6 个。 -->
+    <button class="tab" data-tab="campus">
+      <!-- 0.38.0：这一格叫「功能」（用户：「把功能名字改成功能吧」）。
+           图标跟着从「教学楼」换成四宫格 —— 楼是「校园」的意思，
+           而这一页现在装的是饮水、一卡通、19 个办事入口、公告，
+           「四宫格」才是「这一格里什么都有」的那个通用符号。 -->
+      <svg viewBox="0 0 24 24">
+        <rect x="3.6" y="3.6" width="7.2" height="7.2" rx="2.1"/>
+        <rect x="13.2" y="3.6" width="7.2" height="7.2" rx="2.1"/>
+        <rect x="3.6" y="13.2" width="7.2" height="7.2" rx="2.1"/>
+        <rect x="13.2" y="13.2" width="7.2" height="7.2" rx="2.1"/>
+      </svg>
+      <span class="tab-ico">
+        <span>功能</span>
+      </span>
+    </button>
+    <button class="tab" data-tab="me">
+      <svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="3.6"/><path d="M4.5 20a7.5 7.5 0 0 1 15 0"/></svg>
+      <span>我的</span>
+    </button>
+  </nav>
+
+  <!-- 扫码浮层（0.31.0 加饮水机，0.53.0 起共用：收别人的课表也是扫这个）。
+       **全屏浮层**而不是底部弹层：视频要占满宽度，
+       塞进 76% 高的弹层里只剩一条缝，还挡着手。
+       🔴 相机、权限、解码只有这一套。用途由 JS 里的 job 给（见 SCAN_JOB_WATER
+          与 pairScanOpen），所以这里标题和提示语都是空壳，打开时才填。
+          再抄一份相机 = 两套权限处理，迟早长歪。
+       🔴 关闭时必须 stop 掉相机轨道（见 wtScanStop），不然指示灯常亮、
+          下次再开相机还会报「被占用」。
+       🔴 相机打不开时这颗「粘贴」就是唯一退路，不能藏。 -->
+  <div class="scan" id="wtScan" hidden>
+    <div class="scan-bar">
+      <span id="wtScanHead">扫码</span>
+      <button class="scan-x" id="wtScanClose" aria-label="关闭">
+        <svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg>
+      </button>
+    </div>
+    <div class="scan-stage">
+      <video id="wtScanV" playsinline autoplay muted></video>
+      <div class="scan-frm"></div>
+      <!-- 0.35.0：没有画面时 WebView 会在纯黑底上画它自己那枚巨大的播放三角，
+           底下一句「正在打开相机…」，看起来像视频坏了而不是相机在启动。
+           盖一层自己的说明，把这件事说成人话。拿到画面就撤掉。 -->
+      <div class="scan-wait" id="wtScanWait">
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M4 8.6A2.6 2.6 0 0 1 6.6 6h1.5l1.2-1.8h5.4L15.9 6h1.5A2.6 2.6 0 0 1 20 8.6v7.8A2.6 2.6 0 0 1 17.4 19H6.6A2.6 2.6 0 0 1 4 16.4z"/>
+          <circle cx="12" cy="12.2" r="3.1"/>
+        </svg>
+        <span id="wtScanWaitT">正在打开相机…</span>
+      </div>
+    </div>
+    <p class="scan-hint" id="wtScanTip">把二维码放进框里</p>
+    <button class="scan-paste" id="wtScanPaste">粘贴二维码内容</button>
+  </div>
+
+  <!-- 课程详情 / 各种弹层 -->
+  <div class="sheet-mask" id="sheetMask" hidden>
+    <div class="sheet" id="sheet">
+      <div class="sheet-grab"></div>
+      <!-- 0.38.0：固定一颗 ✕。用户 2026-11-01：「很多界面进入后没有返回按钮」。
+           放在**外壳**上而不是每个弹层各自加 —— 十几个调用方，漏一个就是一条死路，
+           而且漏了不报错（点遮罩能关，只有不知道这条规矩的人才卡住）。 -->
+      <button class="sheet-x" id="sheetX" aria-label="关闭">
+        <svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg>
+      </button>
+      <div id="sheetBody"></div>
+    </div>
+  </div>
+
+  <div class="toast" id="toast" hidden></div>
+</div>
+
+<!-- 二维码解码（jsQR 1.4.0，Apache-2.0，见 jsqr.js 文件头）。
+     🔴 0.42.0 起**不在这里加载**了。它是 250KB 的解析器，只有「扫码加饮水机」
+        那一次会用，而放在这里意味着每次冷启动都要先把它解析完才能继续 ——
+        绝大多数人一辈子不点扫码，却一直在为它付启动时间。
+        现在由 app.js 的 wtLoadJsQR() 在点开扫码时注入（见那里的注释）。 -->
+<!-- native.js 只在 APK 里生效（没有 Android 桥时自己 return），网页版不受影响 -->
+<!-- @stats -->
+<script defer src="stats.js"></script>
+<!-- /@stats -->
+<script defer src="native.js"></script>
+<!-- 客制化内核（2026-12-03）。放在 app.js **前面**：app.js 一读回配置就要用它
+     把界面刷成用户上次的样子，晚一步会先闪一下默认配色。 -->
+<script defer src="custom.js"></script>
+<script defer src="app.js"></script>
+</body>
+</html>

@@ -1,0 +1,49 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  明文 HTTP 只对校内老系统放开（2026-11-27）。
+
+  背景：App 原来在 AndroidManifest 里写的是 usesCleartextTraffic="true"，
+  等于**整个 App** 都允许明文。而实际上只有几个学校老系统还在讲 http：
+  财务处 cwcfw、教务 jwglxt、以及后勤那几个只换了半个证书的站点。
+  其余（统一认证、学习通、我们自己的接口）早就是 https。
+
+  收紧之后：
+    * 默认（base-config）不允许明文；
+    * 校内 *.zua.edu.cn 仍然允许，因为这几个老系统一改就整片打不开，
+      而且它们**不是密码入口**：密码只往 sfrz.zua.edu.cn 的 https 接口提交。
+    * 学习通 / 慧生活 / 中国大学 MOOC 各自的老 H5 里也有 http 资源，
+      一并放开，否则课件页会白一片。
+
+  未信任的用户证书仍然不进信任链（trust-anchors 只放 system），
+  这样装了抓包证书的手机也解不开我们的 https 流量。
+
+  ⚠️ Android 6（API 23）不认识这个文件，只认 manifest 里的
+     usesCleartextTraffic。那一档仍然是「全放开」，改动只在 7.0 以上生效。
+     App 的最低版本就是 23，没有更老的了。
+-->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="false">
+        <trust-anchors>
+            <certificates src="system" />
+        </trust-anchors>
+    </base-config>
+
+    <domain-config cleartextTrafficPermitted="true">
+        <!-- 学校所有子系统。教务、财务、后勤、通知都是这一个根域 -->
+        <domain includeSubdomains="true">zua.edu.cn</domain>
+        <!-- 学习通（课程、签到、通知、讨论区各自不同子域） -->
+        <domain includeSubdomains="true">chaoxing.com</domain>
+        <domain includeSubdomains="true">chaoxing.cn</domain>
+        <!-- 慧生活（饮水机 / 积分） -->
+        <domain includeSubdomains="true">ilife798.com</domain>
+        <!-- 中国大学 MOOC，课程页里混着 http 资源 -->
+        <domain includeSubdomains="true">icourse163.org</domain>
+        <!-- 郑航体育（场馆预约，0.57.0）。这站**没有 https**，整站都是 http，
+             连接口也是；不加这一条，走原生通道的请求会被系统直接掐掉，
+             界面上只会是「场馆系统没回应」—— 看着像对方挂了，其实是本地拦的。 -->
+        <domain includeSubdomains="true">weiyouyuan.com.cn</domain>
+        <!-- 本机调试 -->
+        <domain>localhost</domain>
+        <domain>127.0.0.1</domain>
+    </domain-config>
+</network-security-config>

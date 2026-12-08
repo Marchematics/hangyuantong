@@ -1,0 +1,15 @@
+{
+  "name": "航院通",
+  "version": "0.60.2",
+  "code": 399,
+  "date": "2026-12-08",
+  "size": 555772,
+  "sha256": "e89d1b6c26e7d97d90e48b3aa21ebf0094f0d1549e80d8eafed1d84844f11ed3",
+  "apk": "https://hobson.cc/hangyuantong/dl/hangyuantong-0.60.2.apk",
+  "apk_cn": "https://maven.cnb.cool/Hobson2233/campus-login/-/packages/cnb/hangyuantong/0.60.2/%E8%88%AA%E9%99%A2%E9%80%9A.apk",
+  "page": "https://hobson.cc/hangyuantong/",
+  "notes": [
+    "修：手机系统字体调大后，课表等界面的字被放大、课名和教室被截断；现在 App 字号只由「我的 → 外观 → 显示」里的字号控制",
+    "修：在 App 里把字号调到 90% 没有效果，现在会按你选的比例真正缩小"
+  ]
+}

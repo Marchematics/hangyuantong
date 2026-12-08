@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 应用图标（vivo HIG：前景层 + 背景层两个独立图层，各 696×696）。
+     🔴 背景层给的是 drawable（一张图），不是 @color：
+        2026-11-19 实拍发现拉到 2×2 时，桌面没用这层底色去铺大格子，
+        而是自己算了个偏黄的补底色，猫头周围就露出一圈色差。
+     🔴 monochrome 必须给：系统开「主题化图标」时用它染色，缺了它系统
+        会从前景层自己算命色，结果同样是那圈偏黄。 -->
+<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+    <background android:drawable="@drawable/ic_launcher_bg" />
+    <foreground android:drawable="@drawable/ic_launcher_fg" />
+    <monochrome android:drawable="@drawable/ic_launcher_mono" />
+</adaptive-icon>
